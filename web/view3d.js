@@ -1317,6 +1317,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function moveCars(t, selected, showLabels, seconds) {
     const { cx, cy, samples } = built;
+    const followed = focus();
     const elapsed = Math.min(Math.abs(t - lastT), 2);
     // Fixed-size sprites still grow with a narrow lens, so undo the camera zoom.
     const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(42) / 2);
@@ -1369,7 +1370,9 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       label.scale.set(LABEL_WIDTH * zoom, LABEL_HEIGHT * zoom, 1);
       label.position.y = far ? 3 : 2.1;
       const position = positionAt(driver, t);
-      label.visible = isSelected || (showLabels && far && position <= 3);
+      // From behind or inside the followed car its own tag would float over the car ahead.
+      const riding = (mode === "chase" || mode === "onboard") && driver === followed;
+      label.visible = !riding && (isSelected || (showLabels && far && position <= 3));
       if (label.visible && car.labelPosition !== position) {
         car.labelPosition = position;
         label.userData.paint(position);
