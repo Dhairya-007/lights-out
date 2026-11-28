@@ -1018,7 +1018,8 @@ function seek(t) {
 function setPlaying(playing) {
   const wasPlaying = state.playing;
   state.playing = playing;
-  $("play").textContent = playing ? "Pause" : "Play";
+  $("play").dataset.playing = String(playing);
+  $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
   state.lastFrame = performance.now();
   if (playing && !wasPlaying) requestAnimationFrame(tick);
   if (!playing) {

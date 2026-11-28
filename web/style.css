@@ -537,7 +537,19 @@ button.primary:hover { background: #ff2a2f; }
 .empty { color: var(--muted); padding: 8px 6px; font-size: 15px; }
 
 .transport { grid-area: transport; padding: 6px 16px 10px; display: grid; gap: 4px; background: var(--ground); }
-.controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Media controls: icons in square buttons, the play button larger and in red. */
+button.icon { display: inline-grid; place-items: center; width: 44px; min-width: 0; padding: 0; background: rgba(255, 255, 255, .08); }
+button.icon:hover { background: rgba(255, 255, 255, .18); }
+button.icon svg { width: 24px; height: 24px; fill: currentColor; }
+button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentColor; }
+#play.icon { width: 56px; min-height: 44px; background: var(--red); }
+#play.icon:hover { background: #ff2a2f; }
+#play .i-pause, #play[data-playing="true"] .i-play { display: none; }
+#play[data-playing="true"] .i-pause { display: inline; }
+#prev-moment { margin-right: 4px; }
+#next-moment { margin-left: 4px; margin-right: 10px; }
+#share { margin-left: auto; }
 .speed { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; font-weight: 600; }
 
 .timeline { position: relative; height: 42px; cursor: pointer; touch-action: none; }
