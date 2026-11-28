@@ -34,6 +34,8 @@ const ROAD_SMOOTHING = 16; // metres
 const VERGE_SMOOTHING = 28; // samples along the track
 const OVERVIEW_TILT = 0.95;
 const TV_STATIONS = 22;
+const LABEL_WIDTH = 0.07;
+const LABEL_HEIGHT = 0.02;
 const TREES = 1500;
 const SPECTATORS = 10000;
 const SLOW_FRAME_MS = 30;
@@ -332,23 +334,37 @@ function carParts() {
   };
 }
 
-function labelSprite(text) {
+// A broadcast name tag: position on white, a sliver of team colour, then the driver code.
+// It is repainted only when the position changes.
+function labelSprite(driver) {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
+  canvas.width = 224;
   canvas.height = 64;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#0d0e12";
-  context.fillRect(8, 8, 144, 48);
-  context.font = "800 36px Saira, system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillStyle = "#ffffff";
-  context.fillText(text, 80, 34);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true }));
-  sprite.scale.set(0.05, 0.02, 1);
+  sprite.scale.set(LABEL_WIDTH, LABEL_HEIGHT, 1);
   sprite.renderOrder = 3;
+  sprite.userData.paint = (position) => {
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    if ("fontStretch" in context) context.fontStretch = "semi-condensed";
+    context.fillStyle = "#ffffff";
+    context.fillRect(4, 8, 58, 48);
+    context.fillStyle = "#0d0e12";
+    context.font = "900 34px Saira, system-ui, sans-serif";
+    context.fillText(position < 99 ? String(position) : "", 33, 34);
+    context.fillStyle = driver.color;
+    context.fillRect(62, 8, 8, 48);
+    context.fillStyle = "rgba(10, 11, 16, .92)";
+    context.fillRect(70, 8, 150, 48);
+    context.fillStyle = "#ffffff";
+    context.font = "800 34px Saira, system-ui, sans-serif";
+    context.fillText(driver.code, 145, 34);
+    texture.needsUpdate = true;
+  };
   return sprite;
 }
 
@@ -1048,7 +1064,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         return { pivot, spin, band, front };
       });
 
-      const label = owned(labelSprite(driver.code), group);
+      const label = owned(labelSprite(driver), group);
       const dot = owned(dotSprite(driver.color), group);
       dot.position.y = 2;
       world.add(group);
@@ -1140,9 +1156,14 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const far = mode === "overview" || mode === "helicopter";
       dot.visible = far;
       dot.scale.setScalar((isSelected ? 0.034 : 0.024) * zoom);
-      label.scale.set(0.05 * zoom, 0.02 * zoom, 1);
+      label.scale.set(LABEL_WIDTH * zoom, LABEL_HEIGHT * zoom, 1);
       label.position.y = far ? 3 : 2.1;
-      label.visible = isSelected || (showLabels && far && positionAt(driver, t) <= 3);
+      const position = positionAt(driver, t);
+      label.visible = isSelected || (showLabels && far && position <= 3);
+      if (label.visible && car.labelPosition !== position) {
+        car.labelPosition = position;
+        label.userData.paint(position);
+      }
     }
   }
 
