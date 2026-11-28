@@ -87,17 +87,53 @@ function speckle(context, width, height, count, colors, size, random) {
 
 function makeTextures() {
   const random = seededRandom(1234);
-  const asphalt = canvasTexture(512, 512, (context, width, height) => {
-    context.fillStyle = "#4a4c50";
+  // Across the texture (y) is the width of the track and along it (x) is 34 m of road, repeating.
+  const asphalt = canvasTexture(1024, 1024, (context, width, height) => {
+    context.fillStyle = "#47494d";
     context.fillRect(0, 0, width, height);
-    speckle(context, width, height, 26000, ["#3b3d41", "#56585c", "#626467", "#2f3134"], 2.2, random);
-    context.fillStyle = "rgba(20,20,22,.2)";
-    for (const y of [120, 196, 316, 392]) context.fillRect(0, y, width, 26);
+    // Patches of older and newer surface, drawn twice where they cross the edge so the repeat is seamless.
+    for (let index = 0; index < 34; index += 1) {
+      const x = random() * width;
+      const y = random() * height;
+      const radius = 60 + random() * 220;
+      const shade = random() < 0.5 ? "26,27,30" : "92,94,98";
+      for (const shift of [-width, 0, width]) {
+        const glow = context.createRadialGradient(x + shift, y, 0, x + shift, y, radius);
+        glow.addColorStop(0, `rgba(${shade},${0.05 + random() * 0.06})`);
+        glow.addColorStop(1, `rgba(${shade},0)`);
+        context.fillStyle = glow;
+        context.fillRect(x + shift - radius, y - radius, radius * 2, radius * 2);
+      }
+    }
+    // Fine aggregate, kept low in contrast so it reads as texture rather than shimmering grain.
+    speckle(context, width, height, 150000, ["#404246", "#4e5054", "#55575b", "#3c3e42", "#5c5e62"], 1.4, random);
+    // Rubber laid down on the racing line, darkest where the tyres run.
+    const rubber = context.createLinearGradient(0, 0, 0, height);
+    rubber.addColorStop(0, "rgba(16,16,18,0)");
+    rubber.addColorStop(0.28, "rgba(16,16,18,.1)");
+    rubber.addColorStop(0.5, "rgba(16,16,18,.2)");
+    rubber.addColorStop(0.72, "rgba(16,16,18,.1)");
+    rubber.addColorStop(1, "rgba(16,16,18,0)");
+    context.fillStyle = rubber;
+    context.fillRect(0, 0, width, height);
+    for (const centre of [0.43, 0.57]) {
+      const line = context.createLinearGradient(0, (centre - 0.035) * height, 0, (centre + 0.035) * height);
+      line.addColorStop(0, "rgba(12,12,14,0)");
+      line.addColorStop(0.5, "rgba(12,12,14,.16)");
+      line.addColorStop(1, "rgba(12,12,14,0)");
+      context.fillStyle = line;
+      context.fillRect(0, (centre - 0.035) * height, width, 0.07 * height);
+    }
   });
+  // One tile is 64 m of ground. Eight bands give the 8 m mowing stripes of a circuit's verges.
   const grass = canvasTexture(512, 512, (context, width, height) => {
     context.fillStyle = "#559c45";
     context.fillRect(0, 0, width, height);
-    speckle(context, width, height, 26000, ["#4d9340", "#5fa84d", "#488a3b", "#68b055"], 2.5, random);
+    for (let band = 0; band < 8; band += 2) {
+      context.fillStyle = "rgba(205,240,170,.07)";
+      context.fillRect(band * (width / 8), 0, width / 8, height);
+    }
+    speckle(context, width, height, 30000, ["#4f9542", "#5ca44b", "#4a8c3d", "#64ab52"], 2, random);
   });
   const gravel = canvasTexture(256, 256, (context, width, height) => {
     context.fillStyle = "#cdb98f";
