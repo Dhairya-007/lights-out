@@ -37,6 +37,10 @@ const OVERVIEW_TILT = 0.95;
 const TV_STATIONS = 22;
 const TV_SETBACK = 28; // metres beyond the barrier
 const TV_HEIGHT = 17;
+const FENCE_HEIGHT = 3.4;
+const FENCE_MESH = 0.9; // metres per repeat of the wire pattern
+const FENCE_POST_EVERY = 2; // track samples, a few metres apart
+const FENCE_POST_LENGTH = 5;
 const LABEL_WIDTH = 0.07;
 const LABEL_HEIGHT = 0.02;
 const TREES = 1500;
@@ -160,7 +164,19 @@ function makeTextures() {
       context.fillText(words[index], index * step + step / 2, height / 2 + 4);
     });
   });
-  return { asphalt, grass, gravel, banner };
+  // Chain-link catch fence: wire on a transparent ground, fading to a light grey veil in the distance.
+  const fence = canvasTexture(64, 64, (context, width, height) => {
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle = "rgba(70, 74, 80, .95)";
+    context.lineWidth = 3;
+    for (const [from, to] of [[[0, 0], [width, height]], [[width, 0], [0, height]], [[-width, 0], [width, height * 2]], [[width * 2, 0], [0, height * 2]]]) {
+      context.beginPath();
+      context.moveTo(...from);
+      context.lineTo(...to);
+      context.stroke();
+    }
+  });
+  return { asphalt, grass, gravel, banner, fence };
 }
 
 function ribbon(samples, left, right, { colorOf, uvLength = 1, uvWidth = 1, include = () => true } = {}) {
@@ -805,6 +821,20 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       map: street ? asphalt : textures.gravel, color: street ? 0xb9bcc2 : 0xffffff, roughness: 1, side: THREE.DoubleSide,
     });
 
+    const fence = textures.fence.clone();
+    fence.needsUpdate = true;
+    const fenceMaterial = new THREE.MeshStandardMaterial({
+      map: fence, transparent: true, depthWrite: false, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide,
+    });
+    const postGeometry = new THREE.CylinderGeometry(0.06, 0.07, FENCE_POST_LENGTH, 6);
+    postGeometry.translate(0, FENCE_POST_LENGTH / 2, 0);
+    const posts = {
+      used: 0,
+      mesh: owned(new THREE.InstancedMesh(postGeometry, new THREE.MeshStandardMaterial({ color: 0x8a9099, roughness: 0.4, metalness: 0.7 }),
+        Math.ceil(samples.length / FENCE_POST_EVERY) * 2)),
+    };
+    const dummy = new THREE.Object3D();
+
     for (const direction of [-1, 1]) {
       owned(new THREE.Mesh(ribbon(samples,
         side(direction * TRACK_HALF_WIDTH, 0.16),
@@ -832,19 +862,37 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         }, { uvLength: 18, include: hasGravel }), gravelMaterial));
       gravel.receiveShadow = true;
 
-      const banner = new THREE.MeshStandardMaterial({ map: textures.banner, roughness: 0.65, side: THREE.DoubleSide });
-      const barrier = owned(new THREE.Mesh(ribbon(samples,
-        (index) => {
-          const point = vergeAt(route, direction, index, route.barrier(direction, index));
-          return point.setY(point.y - 0.3);
-        },
-        (index) => {
-          const point = vergeAt(route, direction, index, route.barrier(direction, index));
-          return point.setY(point.y + 1.3);
-        },
-        { uvLength: direction * 150, include: (index) => direction !== route.pit.side || !nearPits(route, index) }), banner));
+      // Advertising boards face the track. Their backs are plain, so text never shows mirrored.
+      const boardFront = new THREE.MeshStandardMaterial({ map: textures.banner, roughness: 0.65, side: direction < 0 ? THREE.FrontSide : THREE.BackSide });
+      const boardBack = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.8, side: direction < 0 ? THREE.BackSide : THREE.FrontSide });
+      const barrierAt = (lift) => (index) => {
+        const point = vergeAt(route, direction, index, route.barrier(direction, index));
+        return point.setY(point.y + lift);
+      };
+      const open = (index) => direction !== route.pit.side || !nearPits(route, index);
+      const boards = ribbon(samples, barrierAt(-0.3), barrierAt(1.3), { uvLength: direction * 150, include: open });
+      const barrier = owned(new THREE.Mesh(boards, boardFront));
       barrier.castShadow = true;
+      owned(new THREE.Mesh(boards, boardBack));
+
+      // Catch fencing above the boards, on posts every few metres.
+      const fenceTop = street ? FENCE_HEIGHT + 1.2 : FENCE_HEIGHT;
+      owned(new THREE.Mesh(ribbon(samples, barrierAt(1.3), barrierAt(1.3 + fenceTop), {
+        uvLength: FENCE_MESH, uvWidth: fenceTop / FENCE_MESH, include: open,
+      }), fenceMaterial)).renderOrder = 1;
+      for (let index = 0; index < samples.length; index += FENCE_POST_EVERY) {
+        if (!open(index) || posts.used >= posts.mesh.count) continue;
+        const base = barrierAt(-0.3)(index);
+        dummy.position.copy(base);
+        dummy.scale.set(1, (1.6 + fenceTop) / FENCE_POST_LENGTH, 1);
+        dummy.updateMatrix();
+        posts.mesh.setMatrixAt(posts.used, dummy.matrix);
+        posts.used += 1;
+      }
     }
+
+    posts.mesh.count = posts.used;
+    posts.mesh.instanceMatrix.needsUpdate = true;
 
     const line = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2, 0.04, 1.4), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
     const start = samples[0];
