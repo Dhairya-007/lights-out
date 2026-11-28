@@ -47,6 +47,8 @@ const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
 const RACE_CONTROL_MS = 5000;
 const POSITION_FLASH_MS = 2400;
+const ROW_SLIDE_MS = 420;
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 const BATTLE_TREND_SECONDS = 20;
 const BATTLE_TREND_MIN = 0.15;
 const FASTEST_LAP_FLOOR = 0.85;
@@ -376,6 +378,10 @@ function updateLeaderboard() {
   const list = $("leaderboard");
   const order = runningOrder(t);
   const fastest = fastestLapAt(t);
+  const moved = order.some((driver, index) => list.children[index] !== driver.row.parentElement);
+  const before = moved && state.playing && !REDUCED_MOTION.matches
+    ? new Map(order.map((driver) => [driver, driver.row.parentElement.getBoundingClientRect().top]))
+    : null;
   order.forEach((driver, index) => {
     const row = driver.row;
     const out = isOut(driver, t);
@@ -401,6 +407,19 @@ function updateLeaderboard() {
     gapCell.classList.toggle("pit", pitting);
     if (list.children[index] !== row.parentElement) list.insertBefore(row.parentElement, list.children[index]);
   });
+  if (before) slideRows(order, before);
+}
+
+// Rows that changed place slide from where they were to where they are now, as on a TV tower,
+// instead of jumping. Measuring once before and once after the reorder keeps it to two layouts.
+function slideRows(order, before) {
+  for (const driver of order) {
+    const item = driver.row.parentElement;
+    const shift = before.get(driver) - item.getBoundingClientRect().top;
+    if (Math.abs(shift) < 1) continue;
+    item.animate([{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }],
+      { duration: ROW_SLIDE_MS, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }
 }
 
 function buildFilters() {
