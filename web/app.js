@@ -1264,6 +1264,8 @@ function layoutMultiview() {
     const box = frames[slot].getBoundingClientRect();
     return { driver, rect: { x: box.left - canvas.left, y: box.top - canvas.top, width: box.width, height: box.height } };
   }), canvas.right - column.left + 10);
+  // While paused nothing else redraws, and the onboards would stay where the frames used to be.
+  drawTrack();
 }
 
 function buildTimingScreen() {
@@ -1372,6 +1374,16 @@ function setStoryOpen(open) {
 
 function wireControls() {
   $("story-toggle").addEventListener("click", () => setStoryOpen(!state.storyOpen));
+  // The header and the panels under the buttons are sized from the buttons' real size, which
+  // changes with the view, the volume slider and wrapping.
+  new ResizeObserver(([entry]) => {
+    const replay = $("replay");
+    const box = entry.target.getBoundingClientRect();
+    replay.style.setProperty("--tools-width", `${Math.ceil(box.width)}px`);
+    replay.style.setProperty("--below-tools", `${Math.ceil(box.height) + 18}px`);
+    // The onboard frames move with the buttons, so the 3D view needs their new rectangles.
+    if (state.race && !replay.hidden) layoutMultiview();
+  }).observe(document.querySelector(".stage-tools"));
   $("gap-mode").addEventListener("click", (event) => {
     const mode = event.target.closest("button")?.dataset.gap;
     if (mode) setGapMode(mode);

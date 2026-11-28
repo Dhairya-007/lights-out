@@ -2,7 +2,7 @@
 
 # Lights Out
 
-**Formula 1 races, replayed in your browser in 2D and 3D, with real engine sound, team radio and the race story found for you.**
+**Formula 1 races, replayed in your browser in 2D and 3D, with broadcast graphics, multiview, real engine sound, team radio and the race story found for you.**
 
 [**Open the live replay**](https://dhairya-007.github.io/lights-out/)
 
@@ -11,7 +11,7 @@
 ![No API key](https://img.shields.io/badge/API%20key-not%20needed-2c2e31)
 [![MIT license](https://img.shields.io/badge/license-MIT-2c2e31)](LICENSE)
 
-<img src="docs/replay.gif" alt="Replay of the 2025 British Grand Prix showing the timing tower, the track map, a comparison of Norris and Piastri, and a red and white kerb timeline" width="860">
+<img src="docs/replay.gif" alt="Multiview of the 2025 British Grand Prix: the chase camera on Norris, onboards for Norris and Piastri, a live timing screen, and the timing tower as Piastri serves his penalty in the pits" width="860">
 
 </div>
 
@@ -21,13 +21,19 @@ It also works out what happened. A Python pipeline reads the raw timing data and
 
 ## What you can do
 
-**Pick a race from its circuit.** Every race of 2025 and the 2026 season so far is here, each shown in the winning team's colours. Every outline is traced from the real cars in that race.
+**Pick a race from its circuit.** Every race of 2024 and 2025 and the 2026 season so far is here, each shown in the winning team's colours. Every outline is traced from the real cars in that race.
 
 <img src="docs/picker.png" alt="Home screen showing the Lights Out title, five red start lights, and a wall of circuit outlines" width="860">
 
-**Watch in 3D.** The race fills the window, with a broadcast timing tower, a minimap and captions that appear as moments happen. The land and the circuit follow each track's real elevation, so Spa climbs and Silverstone stays flat. Orbit the whole track, or follow a driver from the chase, onboard, TV and helicopter cameras. Cars move through corners on smooth curves, with wheels that spin and steer, tyre bands in the real compound colour, and brake dive. Height is doubled so the hills read clearly on screen.
+**Watch in 3D.** The race fills the window, with broadcast graphics over it. The land and the circuit follow each track's real elevation, so Spa climbs and Silverstone stays flat. Orbit the whole track, or follow a driver from the chase, onboard, TV and helicopter cameras. TV cameras stand on towers outside the barrier and look through the catch fencing. Cars wear their real liveries rather than the timing feed's graphics colours, so Red Bull is dark navy and Haas white, in glossy clear-coated paint with the car number on the nose. They move through corners on smooth curves, with wheels that spin and steer, tyre bands in the real compound colour, and brake dive. Kerbs have metre-long stripes, the asphalt carries a rubbered racing line, the grass is mown in stripes, and the grandstands are full of seated fans. Height is doubled so the hills read clearly on screen.
 
-<img src="docs/3d.png" alt="Chase camera behind a McLaren approaching a corner with kerbs, gravel, trackside banners and a packed grandstand" width="860">
+**Follow it like a broadcast.** The timing tower shows the interval to the car ahead or the gap to the leader, rows slide and flash green or red as places change, and lapped cars read +1 LAP. A flag strip under the lap counter turns yellow for a safety car, striped for a virtual safety car, red for a red flag and chequered at the finish. Race control banners announce each one. Captions in the style of TV lower thirds mark passes, pit stops with the stationary time and new tyres, the fastest lap in purple to the millisecond, and the race winner.
+
+**Watch in multiview.** On a wide screen, Multiview keeps the main camera on the left and adds two live onboard cameras and a full timing screen on the right, with gap, interval, last and best laps in purple and green, tyres and pit stops for every car. The onboards follow the drivers you pick, or the top two.
+
+<img src="docs/multiview.png" alt="Multiview of the 2025 British Grand Prix with the chase camera on the left, onboard cameras for Norris and Piastri on the right and a live timing screen below them" width="860">
+
+<img src="docs/3d.png" alt="Chase camera behind Hülkenberg's Sauber on the opening lap at Suzuka, with the field ahead between catch fences, a timing tower and a battle graphic for P15" width="860">
 
 **Hear the race.** The sound is built from real F1 recordings, the way racing games layer engine sound. Engine clips loop and change pitch with the followed car's speed, gear and throttle, and a real British Grand Prix crowd reacts to the start and the finish. At 1× and 2× you ride with the engine. At higher speeds it switches to occasional real cars passing the trackside. The recordings are cleaned of wind noise, and there's a volume slider. Recorded engines are V8 and V10 cars from 2005 to 2010, so they aren't the sound of the current V6 power units.
 
@@ -37,7 +43,7 @@ It also works out what happened. A Python pipeline reads the raw timing data and
 
 **Read the race story.** Filter detected moments by key events, strategy or passes, then click one to jump there with both drivers selected.
 
-**Compare two drivers.** See live speed, throttle, brake, gear and tyres, plus the gap between them across the whole race.
+**Compare two drivers.** Broadcast telemetry cards show live speed, gear, throttle, brake, DRS, tyres and each driver's best lap, under a battle graphic with the gap between them and whether it is closing. A chart shows the gap across the whole race.
 
 **Share a moment.** Links look like `?race=2025-monaco-grand-prix&t=5950&drivers=NOR,VER`.
 
@@ -48,6 +54,8 @@ It also works out what happened. A Python pipeline reads the raw timing data and
 | `n` `p` | Next or previous moment |
 | `l` | Show or hide car labels |
 | `v` | Switch between map and 3D |
+| `w` | Turn multiview on or off |
+| `i` | Show the interval or the gap to the leader |
 | `c` | Change the 3D camera |
 | `m` | Turn sound on or off |
 | `s` | Open or close the race story |
@@ -101,7 +109,7 @@ Car positions and telemetry are stored as the change from the previous sample, w
 
 ### Designed from the sport
 
-The look comes from a race weekend rather than a template. Team colours fill the screen: each race on the home screen wears the winning team's colour, the header changes to the current leader's colour when the lead changes, and the gap chart takes the colour of whichever driver is ahead. The timeline is a kerb, and the running order is a broadcast timing tower. Text picks black or white automatically to stay readable on any team colour, controls work from the keyboard, touch targets are 44 px on phones, and animations respect reduced-motion settings.
+The look comes from a race weekend rather than a template. Each race on the home screen wears the winning team's colour, the header's edge takes the current leader's colour when the lead changes, and the gap chart takes the colour of whichever driver is ahead. The timeline is a kerb. The graphics follow television conventions: dark glass panels, condensed capitals, a timing tower with slivers of team colour and ring tyre markers, and purple for the fastest lap. Text picks black or white automatically to stay readable on any team colour, controls work from the keyboard, touch targets are 44 px on phones, and animations respect reduced-motion settings.
 
 ## Run it yourself
 
@@ -120,17 +128,48 @@ uv sync --extra dev
 uv run lightsout races 2024          # list a season
 uv run lightsout build 2024 Monaco   # build one race, a few minutes
 uv run lightsout season 2024         # build every finished race, skipping ones already built
+uv run lightsout laptimes            # add official lap times to races built before they were recorded
 uv run pytest                        # run the tests
 npm install && npm run build:3d      # rebuild the 3D bundle after editing web/view3d.js
 ```
 
 ## Data
 
-All data comes from the free [OpenF1 API](https://openf1.org), which covers 2023 onwards. Free access can pause while a live session is running, so build races once a session has finished.
+All data comes from the free [OpenF1 API](https://openf1.org), which covers 2023 onwards. Free access can pause while a live session is running, so build races once a session has finished. Lap times are OpenF1's official durations to the millisecond, so the fastest lap matches the official result, even when it is set on the final lap.
 
 OpenF1's position data for the 2026 Hungarian Grand Prix is faulty, so that race's track is about 15% too short and uses the elevation from 2025. Four 2026 races (Australian, Chinese, Japanese and Miami) have no team radio in OpenF1.
 
 Lights Out doesn't use FastF1. Formula 1's live timing archive, which FastF1 reads from, returned `401 Unauthorized` when this project was built.
+
+## Contributing
+
+Lights Out is open source, and contributions are welcome: features, fixes, races, or ideas in an issue. For anything large, open an issue first so we can agree on the approach.
+
+**Where things live**
+
+| Path | What it does |
+| --- | --- |
+| `src/lightsout/client.py` | Cached, rate-limited OpenF1 client |
+| `src/lightsout/build.py` | Turns raw timing data into a race: car paths, laps, lap times, tyres, pit stops, the track |
+| `src/lightsout/moments.py` | Finds passes, undercuts, overcuts and the rest of the race story |
+| `src/lightsout/pack.py`, `cli.py` | Packs races for the web and the `lightsout` command |
+| `web/app.js` | The player: timing tower, captions, telemetry, multiview, timeline and controls |
+| `web/view3d.js` | The 3D circuit, cars and cameras. Rebuild with `npm run build:3d` after editing |
+| `web/style.css`, `web/sound.js` | Broadcast styling and race audio |
+| `tests/` | Pytest checks for the pipeline |
+
+**Before you open a pull request**
+
+- Run `uv run pytest`.
+- If you changed `web/view3d.js`, run `npm install && npm run build:3d` and commit `web/view3d.min.js` too.
+- Open a race in the map, 3D and multiview, on a wide window and a phone-sized one, and check nothing overlaps.
+
+**Good first ideas**
+
+- Night lighting for the night races: Las Vegas, Singapore, Bahrain, Qatar and Abu Dhabi still race in daylight.
+- Sector times in the timing screen, from OpenF1's lap data.
+- Qualifying and sprint sessions alongside the races.
+- Tighter pass detection where it still over-counts, such as the 2026 Las Vegas Grand Prix.
 
 ## License
 

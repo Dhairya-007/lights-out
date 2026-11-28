@@ -382,7 +382,7 @@ button.primary:hover { background: #ff2a2f; }
   --flag: var(--yellow);
   position: absolute;
   z-index: 7;
-  top: 64px;
+  top: calc(var(--below-tools, 62px) + 2px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -538,12 +538,17 @@ button.primary:hover { background: #ff2a2f; }
 
 .transport { grid-area: transport; padding: 6px 16px 10px; display: grid; gap: 4px; background: var(--ground); }
 .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Every control in the bar shares one height so they line up along the top and bottom. */
+.controls button, .controls select { height: 44px; min-height: 44px; }
+.controls select { padding: 0 10px; background: rgba(255, 255, 255, .08); }
+#share { padding: 0 16px; background: rgba(255, 255, 255, .08); }
+#share:hover, .controls select:hover { background: rgba(255, 255, 255, .18); }
 /* Media controls: icons in square buttons, the play button larger and in red. */
 button.icon { display: inline-grid; place-items: center; width: 44px; min-width: 0; padding: 0; background: rgba(255, 255, 255, .08); }
 button.icon:hover { background: rgba(255, 255, 255, .18); }
 button.icon svg { width: 24px; height: 24px; fill: currentColor; }
 button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentColor; }
-#play.icon { width: 56px; min-height: 44px; background: var(--red); }
+#play.icon { width: 56px; background: var(--red); }
 #play.icon:hover { background: #ff2a2f; }
 #play .i-pause, #play[data-playing="true"] .i-play { display: none; }
 #play[data-playing="true"] .i-pause { display: inline; }
@@ -574,7 +579,8 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
     z-index: 6;
     top: 10px;
     left: 258px;
-    max-width: calc(100% - 268px - 770px);
+    /* The buttons on the right are measured, so the header always fits beside them. */
+    max-width: calc(100% - 268px - var(--tools-width, 770px) - 16px);
     min-width: 280px;
     padding: 5px 16px 5px 10px;
     border-radius: var(--edge);
@@ -603,7 +609,8 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
   }
   .row { height: 27px; font-size: 16px; }
 
-  .stage-tools { left: auto; right: 10px; top: 10px; justify-content: flex-end; }
+  /* The buttons wrap onto a second row before they crowd out the header. */
+  .stage-tools { left: auto; right: 10px; top: 10px; justify-content: flex-end; max-width: calc(100% - 268px - 300px); }
   #sound { margin-left: 0; }
 
   .replay.in-3d #track {
@@ -623,7 +630,7 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
   .story {
     position: absolute;
     z-index: 5;
-    top: 62px;
+    top: var(--below-tools, 62px);
     right: 10px;
     bottom: 286px;
     width: 300px;
@@ -667,7 +674,7 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
     background: linear-gradient(to top, rgba(6, 7, 10, .96) 55%, rgba(6, 7, 10, .82));
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
-    padding: 4px 12px 8px;
+    padding: 4px 10px 10px;
   }
   .lower-third { bottom: 350px; }
   .no-compare ~ * .lower-third, .no-compare .lower-third { bottom: 118px; }
@@ -735,11 +742,12 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
 
 @media (min-width: 1100px) {
   #view-multi { display: inline-block; }
-  .replay { --mv-width: clamp(360px, 31vw, 560px); }
+  /* Narrow enough on a short window that the timing screen still gets room under the onboards. */
+  .replay { --mv-width: clamp(360px, min(31vw, (100vh - 420px) * .89), 560px); }
   .multiview:not([hidden]) {
     position: absolute;
     z-index: 4;
-    top: 62px;
+    top: var(--below-tools, 62px);
     right: 10px;
     bottom: 108px;
     width: var(--mv-width);
@@ -815,7 +823,7 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
     text-transform: uppercase;
   }
   .timing th:nth-child(-n + 2) { text-align: left; }
-  .timing td { padding: 2px 6px; border-bottom: 1px solid var(--hairline); text-align: right; font-weight: 600; line-height: 19px; }
+  .timing td { padding: 1px 6px; border-bottom: 1px solid var(--hairline); text-align: right; font-weight: 600; line-height: 18px; }
   .timing tr.selected td { background: rgba(255, 255, 255, .08); }
   .timing tr.out td { color: #6f7483; }
   .timing .t-pos { text-align: center; font-weight: 800; width: 2.4em; }
@@ -841,6 +849,14 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
   .timing .t-tyre span { color: var(--muted); }
 
   .multiview-on .compare { right: calc(var(--mv-width) + 20px); }
+  @media (max-width: 1399px) {
+    .timing table { font-size: 12px; }
+    .timing th, .timing td { padding-left: 4px; padding-right: 4px; }
+  }
+  /* In multiview the race story opens beside the onboards, above the driver panel. */
+  .multiview-on .story { right: calc(var(--mv-width) + 20px); bottom: 344px; }
+  .multiview-on.one-driver .story { bottom: 280px; }
+  .multiview-on.no-compare .story { bottom: 118px; }
   .multiview-on #track, .multiview-on .height-note { display: none !important; }
   .multiview-on .lower-third, .multiview-on .race-control { left: calc((100% - var(--mv-width) - 20px) / 2); }
 }
