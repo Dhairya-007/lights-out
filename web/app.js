@@ -47,6 +47,8 @@ const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
 const RACE_CONTROL_MS = 5000;
 const POSITION_FLASH_MS = 2400;
+const BATTLE_TREND_SECONDS = 20;
+const BATTLE_TREND_MIN = 0.15;
 const FASTEST_LAP_FLOOR = 0.85;
 const DEFAULT_PIT_LANE = 24;
 const PIT_CAPTION_POSITIONS = 10;
@@ -674,11 +676,12 @@ function updateCards() {
   const drivers = selectedDrivers();
   const title = $("focus-title");
   if (drivers.length === 0) {
+    delete title.dataset.pair;
     title.textContent = "Compare two drivers";
     holder.innerHTML = `<p class="card-empty">Pick two drivers from the running order, or choose a moment from the race story.</p>`;
     return;
   }
-  title.textContent = drivers.map((driver) => driver.name).join(" and ");
+  updateBattle(title, drivers);
   if (holder.children.length !== drivers.length || holder.querySelector(".card-empty")) {
     holder.replaceChildren(...drivers.map(() => {
       const card = document.createElement("div");
@@ -733,6 +736,47 @@ function updateCards() {
     bestLabel.textContent = best ? `Best ${formatLapTime(best.time, best.official)}` : "";
     bestLabel.classList.toggle("overall", Boolean(best && overall?.driver === driver));
   });
+}
+
+// Two drivers make a battle graphic: who is ahead, the gap and whether the car behind is closing.
+function updateBattle(title, drivers) {
+  if (drivers.length !== 2) {
+    delete title.dataset.pair;
+    title.textContent = drivers[0].name;
+    return;
+  }
+  const t = state.t;
+  const [ahead, behind] = [...drivers].sort((a, b) => positionAt(a, t) - positionAt(b, t));
+  const pair = `${ahead.num}-${behind.num}`;
+  if (title.dataset.pair !== pair) {
+    title.dataset.pair = pair;
+    title.innerHTML = `<span class="battle-label"></span><span class="battle">
+      <b class="battle-code"></b><span class="battle-gap"></span><b class="battle-code"></b></span>
+      <span class="battle-trend"></span>`;
+    title.querySelectorAll(".battle-code").forEach((code, index) => {
+      const driver = index ? behind : ahead;
+      code.textContent = driver.code;
+      code.style.setProperty("--team", driver.color);
+      code.style.setProperty("--on-team", inkOn(driver.color));
+    });
+  }
+  const [first, second] = [positionAt(ahead, t), positionAt(behind, t)];
+  title.querySelector(".battle-label").textContent =
+    second - first === 1 ? `Battle for P${first}` : `P${first} and P${second}`;
+  const gapNow = pairGap(ahead, behind, t);
+  const gapBefore = pairGap(ahead, behind, t - BATTLE_TREND_SECONDS);
+  title.querySelector(".battle-gap").textContent = gapNow === null ? "–" : `${gapNow.toFixed(1)}s`;
+  const trend = title.querySelector(".battle-trend");
+  const change = gapNow === null || gapBefore === null ? 0 : gapNow - gapBefore;
+  trend.dataset.trend = change <= -BATTLE_TREND_MIN ? "closing" : change >= BATTLE_TREND_MIN ? "away" : "";
+  trend.textContent = trend.dataset.trend === "closing" ? `${behind.code} closing`
+    : trend.dataset.trend === "away" ? `${ahead.code} pulling away` : "";
+}
+
+function pairGap(ahead, behind, t) {
+  if (t < 0) return null;
+  const [a, b] = [gapAt(ahead, t), gapAt(behind, t)];
+  return a === null || b === null ? null : Math.abs(b - a);
 }
 
 function surname(driver) {
