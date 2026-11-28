@@ -302,7 +302,7 @@ function buildLeaderboard() {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "row";
-    row.innerHTML = `<span class="pos"></span><span class="code"></span><span class="tyre"></span><span class="gap"></span>`;
+    row.innerHTML = `<span class="pos"></span><span class="bar"></span><span class="code"></span><span class="gap"></span><span class="tyre"></span>`;
     row.style.setProperty("--team", driver.color);
     row.style.setProperty("--on-team", inkOn(driver.color));
     row.querySelector(".code").textContent = driver.code;
@@ -331,7 +331,7 @@ function updateLeaderboard() {
     row.querySelector(".pos").textContent = out ? "" : index + 1;
     const badge = row.querySelector(".tyre");
     badge.textContent = out ? "" : tyre.letter;
-    badge.style.background = out ? "transparent" : tyre.color;
+    row.style.setProperty("--tyre", tyre.color);
     badge.title = out ? "" : `${tyre.name} tyre, ${tyre.age} laps old`;
     let label = "";
     if (out) label = "Out";
