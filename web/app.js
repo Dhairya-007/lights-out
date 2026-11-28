@@ -535,12 +535,17 @@ function findFastestLaps(race) {
       }
     });
   }
-  if (!laps.length) return [];
+  if (!laps.length) {
+    race.personalLaps = new Map();
+    return [];
+  }
   const times = laps.map((lap) => lap.time).sort((a, b) => a - b);
   const floor = times[times.length >> 1] * FASTEST_LAP_FLOOR;
+  const valid = laps.filter((candidate) => candidate.time >= floor).sort((a, b) => a.end - b.end);
+  race.personalLaps = new Map(race.drivers.map((driver) => [driver, valid.filter((lap) => lap.driver === driver)]));
   const records = [];
   let best = Infinity;
-  for (const lap of laps.filter((candidate) => candidate.time >= floor).sort((a, b) => a.end - b.end)) {
+  for (const lap of valid) {
     if (lap.time < best) {
       best = lap.time;
       records.push(lap);
@@ -678,30 +683,70 @@ function updateCards() {
     holder.replaceChildren(...drivers.map(() => {
       const card = document.createElement("div");
       card.className = "card";
-      card.innerHTML = `<div class="card-name c-team"></div>
-        <div class="speed-value"><span class="c-speed"></span> <small>km/h</small></div>
-        <div class="meters">
-          <div class="meter">Throttle<div><span class="c-thr"></span></div></div>
-          <div class="meter">Brake<div><span class="c-brk"></span></div></div>
+      card.innerHTML = `<div class="card-head">
+          <span class="card-num c-num"></span>
+          <span class="card-name"><strong class="c-surname"></strong><small class="c-team"></small></span>
+          <span class="card-pos c-pos"></span>
         </div>
-        <div class="card-foot c-foot"></div>`;
+        <div class="card-body">
+          <p class="speed-value"><span class="c-speed"></span><small>km/h</small></p>
+          <p class="gear"><small>Gear</small><span class="c-gear"></span></p>
+          <div class="meters">
+            <div class="meter thr"><span>Thr</span><div><i class="c-thr"></i></div></div>
+            <div class="meter brk"><span>Brk</span><div><i class="c-brk"></i></div></div>
+          </div>
+        </div>
+        <div class="card-foot">
+          <span class="drs c-drs">DRS</span>
+          <span class="card-tyre c-tyre"></span>
+          <span class="card-best c-best"></span>
+        </div>`;
       return card;
     }));
   }
+  const overall = fastestLapAt(state.t);
   drivers.forEach((driver, position) => {
     const card = holder.children[position];
     const { index } = carAt(driver, state.t);
     const tyre = tyreAt(driver, state.t);
+    const drsOpen = Boolean(driver.drs[index]);
     card.style.setProperty("--team", driver.color);
     card.style.setProperty("--on-team", inkOn(driver.color));
-    card.querySelector(".c-team").textContent = `${driver.code}, ${driver.team}`;
+    card.style.setProperty("--tyre", tyre.color);
+    card.querySelector(".c-num").textContent = driver.num;
+    card.querySelector(".c-surname").textContent = surname(driver);
+    card.querySelector(".c-team").textContent = driver.team;
+    card.querySelector(".c-pos").textContent = isOut(driver, state.t) ? "Out" : `P${positionAt(driver, state.t)}`;
     card.querySelector(".c-speed").textContent = driver.spd[index];
+    card.querySelector(".c-gear").textContent = driver.gear[index] || "N";
     card.querySelector(".c-thr").style.width = `${driver.thr[index]}%`;
     card.querySelector(".c-brk").style.width = `${driver.brk[index]}%`;
-    const drs = driver.drs[index] ? ", DRS open" : "";
-    card.querySelector(".c-foot").textContent =
-      `P${positionAt(driver, state.t)}, gear ${driver.gear[index]}${drs}, ${tyre.name} tyre ${tyre.age} laps old`;
+    const drs = card.querySelector(".c-drs");
+    drs.classList.toggle("open", drsOpen);
+    drs.title = drsOpen ? "DRS open" : "DRS closed";
+    const tyreLabel = card.querySelector(".c-tyre");
+    tyreLabel.dataset.letter = tyre.letter;
+    tyreLabel.textContent = `${tyre.age} ${tyre.age === 1 ? "lap" : "laps"}`;
+    tyreLabel.title = `${tyre.name} tyre, ${tyre.age} laps old`;
+    const best = bestLapAt(driver, state.t);
+    const bestLabel = card.querySelector(".c-best");
+    bestLabel.textContent = best ? `Best ${formatLapTime(best.time, best.official)}` : "";
+    bestLabel.classList.toggle("overall", Boolean(best && overall?.driver === driver));
   });
+}
+
+function surname(driver) {
+  return driver.name.split(" ").at(-1) || driver.code;
+}
+
+// A driver's quickest lap completed by time t, from the same laps the fastest lap uses.
+function bestLapAt(driver, t) {
+  let best = null;
+  for (const lap of state.race.personalLaps.get(driver) ?? []) {
+    if (lap.end > t) break;
+    if (!best || lap.time < best.time) best = lap;
+  }
+  return best;
 }
 
 // Positive means the first driver is ahead of the second one.
