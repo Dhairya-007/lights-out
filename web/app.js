@@ -577,6 +577,15 @@ function findFastestLaps(race) {
   return records;
 }
 
+// The moment the winner took the chequered flag: the start of their final lap plus its time.
+function findFinish(race) {
+  const winner = race.drivers.find((driver) => driver.result?.position === 1);
+  const index = race.meta.laps - 1;
+  if (!winner || index < 1 || winner.laps.length <= index) return null;
+  const time = winner.times?.[index] || winner.laps[index] - winner.laps[index - 1];
+  return { winner, t: winner.laps[index] + time };
+}
+
 function fastestLapAt(t) {
   const records = state.race.fastestLaps;
   return records[lastIndexAtOrBefore(records.map((record) => record.end), t)] ?? null;
@@ -595,6 +604,12 @@ function updateBroadcastEvents() {
   const record = state.race.fastestLaps.find((lap) => crossed(lap.end));
   if (record && raceLap(record.end) > FASTEST_LAP_QUIET_LAPS) {
     showCaption("fastest", "Fastest lap", `${record.driver.name} ${formatLapTime(record.time, record.official)}, lap ${record.lap}`);
+  }
+  const finish = state.race.finish;
+  if (finish && crossed(finish.t)) {
+    showRaceControl("chequered", "Chequered flag");
+    showCaption("winner", "Race winner", `${finish.winner.name}, ${finish.winner.team}`, finish.winner.color);
+    return;
   }
   const stop = pitStopLeaving(crossed);
   if (stop) {
@@ -937,10 +952,11 @@ function updateClock() {
   $("time-label").textContent = formatClock(t);
   const status = statusAt(t);
   const badge = $("status-badge");
-  const flag = status ? status.kind.toLowerCase() : "green";
+  const finished = state.race.finish && t >= state.race.finish.t;
+  const flag = finished ? "chequered" : status ? status.kind.toLowerCase() : "green";
   if (badge.dataset.flag !== flag) {
     badge.dataset.flag = flag;
-    badge.textContent = status ? STATUS_LABELS[status.kind] : "";
+    badge.textContent = finished ? "Chequered flag" : status ? STATUS_LABELS[status.kind] : "";
   }
   const percent = (t / state.race.duration) * 100;
   $("fill").style.width = `${percent}%`;
@@ -1484,6 +1500,7 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
     race.minX = Math.min(...race.track.x);
     race.maxX = Math.max(...race.track.x);
     race.fastestLaps = findFastestLaps(race);
+    race.finish = findFinish(race);
     state.race = race;
   } catch (error) {
     if (token === loadToken) loading.textContent = `This race did not load (${error.message}). Check your connection and reload the page.`;

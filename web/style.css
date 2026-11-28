@@ -217,6 +217,10 @@ button.primary:hover { background: #ff2a2f; }
 .flag-strip[data-flag="sc"] { background: var(--yellow); }
 .flag-strip[data-flag="vsc"] { background: repeating-linear-gradient(135deg, var(--yellow) 0 14px, var(--amber) 14px 28px); }
 .flag-strip[data-flag="red"] { background: var(--red); color: #fff; }
+.flag-strip[data-flag="chequered"] {
+  background: linear-gradient(#fff, #fff) center / 150px 100% no-repeat, repeating-conic-gradient(#0d0e12 0 25%, #fff 0 50%) 0 0 / 15px 15px;
+}
+.flag-strip[data-flag="chequered"]::before { display: none; }
 @keyframes flag-blink { 50% { opacity: .15; } }
 
 .gap-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--hairline); }
@@ -396,6 +400,7 @@ button.primary:hover { background: #ff2a2f; }
 .race-control[data-flag="vsc"] .rc-flag { background: repeating-linear-gradient(135deg, var(--yellow) 0 9px, var(--amber) 9px 18px); }
 .race-control[data-flag="red"] { --flag: var(--red); }
 .race-control[data-flag="green"] { --flag: var(--flag-green); }
+.race-control[data-flag="chequered"] .rc-flag { background: repeating-conic-gradient(#0d0e12 0 25%, #fff 0 50%) 0 0 / 14px 14px; }
 .rc-text { display: grid; padding: 6px 18px 8px 14px; line-height: 1.15; }
 .rc-label { font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
 #rc-message { font-size: 21px; font-weight: 900; font-stretch: var(--tv-stretch); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
