@@ -20,6 +20,7 @@ const FILTERS = [
 ];
 
 const STATUS_LABELS = { SC: "Safety car", VSC: "Virtual safety car", RED: "Red flag" };
+const STATUS_STARTS = { SC: "Safety car deployed", VSC: "Virtual safety car deployed", RED: "Red flag, session suspended" };
 const COLUMNS_WIDE = ["x", "y", "spd"];
 const COLUMNS_NARROW = ["thr", "brk", "gear", "drs"];
 
@@ -44,6 +45,7 @@ const CAMERAS = ["overview", "chase", "onboard", "trackside", "helicopter"];
 const ENGINE_MAX_SPEED = 2;
 const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
+const RACE_CONTROL_MS = 5000;
 const POSITION_FLASH_MS = 2400;
 const FASTEST_LAP_FLOOR = 0.85;
 const DEFAULT_PIT_LANE = 24;
@@ -496,6 +498,16 @@ function showCaption(kind, title, detail, color = null) {
 
 // Official times show to the millisecond. Times worked out from lap starts are only good to a
 // tenth, so they show one decimal rather than pretend to more.
+// A race control message drops in at the top of the screen, with the flag it relates to.
+function showRaceControl(flag, message) {
+  const banner = $("race-control");
+  banner.dataset.flag = flag;
+  $("rc-message").textContent = message;
+  banner.hidden = false;
+  clearTimeout(showRaceControl.timer);
+  showRaceControl.timer = setTimeout(() => { banner.hidden = true; }, RACE_CONTROL_MS);
+}
+
 function formatLapTime(seconds, official = true) {
   const digits = official ? 3 : 1;
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(digits).padStart(digits + 3, "0")}`;
@@ -542,6 +554,10 @@ function updateBroadcastEvents() {
   state.lastEventCheck = state.t;
   if (!state.playing || previous === undefined || state.t <= previous) return;
   const crossed = (at) => at > previous && at <= state.t;
+  for (const period of state.race.status) {
+    if (crossed(period.start)) showRaceControl(period.kind.toLowerCase(), STATUS_STARTS[period.kind]);
+    else if (crossed(period.end) && period.end < state.race.duration) showRaceControl("green", "Track clear");
+  }
   const record = state.race.fastestLaps.find((lap) => crossed(lap.end));
   if (record && raceLap(record.end) > FASTEST_LAP_QUIET_LAPS) {
     showCaption("fastest", "Fastest lap", `${record.driver.name} ${formatLapTime(record.time, record.official)}, lap ${record.lap}`);
@@ -1227,6 +1243,7 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
   state.leaderNum = null;
   state.announced = undefined;
   $("lower-third").hidden = true;
+  $("race-control").hidden = true;
   state.lastRadioCheck = undefined;
   state.lastEventCheck = undefined;
   const { name, year } = state.race.meta;

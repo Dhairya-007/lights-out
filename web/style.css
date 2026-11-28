@@ -328,6 +328,33 @@ button.primary:hover { background: #ff2a2f; }
 .lower-third[data-kind="fastest"] { --kind: var(--purple); }
 @keyframes caption-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+.race-control {
+  --flag: var(--yellow);
+  position: absolute;
+  z-index: 7;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  max-width: calc(100% - 24px);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  animation: rc-in 260ms cubic-bezier(.2, .8, .2, 1);
+  pointer-events: none;
+}
+.rc-flag { flex: none; width: 46px; background: var(--flag); }
+.race-control[data-flag="vsc"] .rc-flag { background: repeating-linear-gradient(135deg, var(--yellow) 0 9px, var(--amber) 9px 18px); }
+.race-control[data-flag="red"] { --flag: var(--red); }
+.race-control[data-flag="green"] { --flag: var(--flag-green); }
+.rc-text { display: grid; padding: 6px 18px 8px 14px; line-height: 1.15; }
+.rc-label { font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+#rc-message { font-size: 21px; font-weight: 900; font-stretch: var(--tv-stretch); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes rc-in { from { opacity: 0; transform: translate(-50%, -14px); } }
+
 .stage-tools { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; z-index: 3; }
 .switch { display: inline-flex; gap: 2px; padding: 3px; background: var(--glass-strong); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-radius: var(--edge); }
 .switch button { background: transparent; color: var(--white); padding: 4px 11px; min-height: 34px; }
@@ -619,6 +646,7 @@ button.primary:hover { background: #ff2a2f; }
   .circuit:hover .lap, .circuit:focus-visible .lap { transition: none; }
   button, .head, .story { transition: none; }
   .lower-third { animation: none; }
+  .race-control { animation: none; }
   .flag-strip::before { animation: none; }
   .row.gained .pos { animation: none; background: var(--flag-green); color: #03130a; }
   .row.lost .pos { animation: none; background: var(--red); }
