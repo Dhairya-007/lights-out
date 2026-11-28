@@ -5,6 +5,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const HEIGHT_SCALE = 2;
 const TRACK_HALF_WIDTH = 7.5;
@@ -338,6 +339,36 @@ function carParts() {
 
 // A broadcast name tag: position on white, a sliver of team colour, then the driver code.
 // It is repainted only when the position changes.
+// A canopy built from a few lumpy spheres, shaded darker underneath like real foliage.
+// Every tree shares it, with size, turn and colour varied per instance.
+function canopyGeometry(lobes, random) {
+  const parts = lobes.map(([x, y, z, radius]) => {
+    const sphere = new THREE.SphereGeometry(radius, 11, 7);
+    sphere.translate(x, y, z);
+    return sphere;
+  });
+  const geometry = mergeGeometries(parts);
+  const position = geometry.attributes.position;
+  const colors = [];
+  let low = Infinity;
+  let high = -Infinity;
+  for (let index = 0; index < position.count; index += 1) {
+    low = Math.min(low, position.getY(index));
+    high = Math.max(high, position.getY(index));
+  }
+  const point = new THREE.Vector3();
+  for (let index = 0; index < position.count; index += 1) {
+    point.fromBufferAttribute(position, index);
+    const bump = 1 + (Math.sin(point.x * 1.7 + point.y * 0.9) * Math.cos(point.z * 1.3 - point.y * 1.1)) * 0.09 + (random() - 0.5) * 0.06;
+    position.setXYZ(index, point.x * bump, low + (point.y - low) * bump, point.z * bump);
+    const shade = 0.55 + 0.45 * ((point.y - low) / (high - low || 1));
+    colors.push(shade, shade, shade);
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function labelSprite(driver) {
   const canvas = document.createElement("canvas");
   canvas.width = 224;
@@ -966,14 +997,19 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function buildTrees(route) {
     const random = seededRandom(Math.round(route.span) * 7 + 3);
-    const crown = new THREE.IcosahedronGeometry(7, 1);
-    crown.scale(1, 1.35, 1);
-    crown.translate(0, 13, 0);
-    const trunk = new THREE.CylinderGeometry(0.7, 1, 8, 6);
-    trunk.translate(0, 4, 0);
-    const crowns = owned(new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), TREES));
-    const trunks = owned(new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 1 }), TREES));
-    crowns.castShadow = true;
+    // Broadleaf trees with a wide, lumpy crown, and tall narrow poplars for the tree lines.
+    const broad = canopyGeometry([[0, 13, 0, 6.2], [3.6, 11.5, 1.2, 4.6], [-3.4, 11.8, -1, 4.8], [0.8, 15.6, -1.8, 4.4], [-1.2, 10.8, 3.2, 4.2]], random);
+    const poplar = canopyGeometry([[0, 10, 0, 3.4], [0, 14.5, 0, 3.1], [0, 18.5, 0, 2.5], [0.6, 12, 0.8, 2.6]], random);
+    const trunk = new THREE.CylinderGeometry(0.45, 0.8, 9, 7);
+    trunk.translate(0, 4.5, 0);
+    const leaves = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+    const kinds = [broad, poplar].map((geometry) => {
+      const crowns = owned(new THREE.InstancedMesh(geometry, leaves, TREES));
+      crowns.castShadow = true;
+      return { crowns, planted: 0 };
+    });
+    const trunks = owned(new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }), TREES));
+    trunks.castShadow = true;
     const spot = new THREE.Object3D();
     const color = new THREE.Color();
     const anchors = route.coarse;
@@ -983,16 +1019,20 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const z = (random() - 0.5) * route.span * 4.1;
       if (Math.sin(x / 190) + Math.cos(z / 160) < -0.2) continue;
       if (anchors.some((point) => (point.x - x) ** 2 + (point.z - z) ** 2 < 10000)) continue;
+      const kind = kinds[random() < 0.25 ? 1 : 0];
       spot.position.set(x, route.groundAt(x, z) - 0.5, z);
       spot.rotation.y = random() * 6;
-      spot.scale.setScalar(0.75 + random() * 0.9);
+      const size = 0.7 + random() * 0.8;
+      spot.scale.set(size * (0.9 + random() * 0.2), size * (0.85 + random() * 0.3), size * (0.9 + random() * 0.2));
       spot.updateMatrix();
-      crowns.setMatrixAt(planted, spot.matrix);
+      kind.crowns.setMatrixAt(kind.planted, spot.matrix);
+      kind.crowns.setColorAt(kind.planted, color.setHSL(0.21 + random() * 0.09, 0.32 + random() * 0.2, 0.2 + random() * 0.11));
+      kind.planted += 1;
       trunks.setMatrixAt(planted, spot.matrix);
-      crowns.setColorAt(planted, color.setHSL(0.26 + random() * 0.08, 0.48, 0.24 + random() * 0.12));
       planted += 1;
     }
-    crowns.count = trunks.count = planted;
+    kinds.forEach(({ crowns, planted: count }) => { crowns.count = count; });
+    trunks.count = planted;
   }
 
   function buildGantry(route) {
@@ -1245,7 +1285,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const lamps = buildGantry(route);
       const { cars, paints } = buildCars();
       built = { ...route, heightAt: route.groundAt, surface, lamps, cars, paints };
-      scene.fog = new THREE.Fog(0xcfdce6, route.span * 3, route.span * 9);
+      // Haze the colour of the horizon, close enough that distant trees and stands fade as they do on TV.
+      scene.fog = new THREE.Fog(0xc6d3df, route.span * 0.45, route.span * 4.2);
       this.resize();
       placeOverview();
     },
