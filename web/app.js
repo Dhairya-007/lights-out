@@ -53,6 +53,7 @@ const state = {
   speed: 4,
   selected: [],
   filter: "key",
+  gapMode: "interval",
   showAllLabels: true,
   view: "3d",
   camera: "chase",
@@ -314,16 +315,44 @@ function buildLeaderboard() {
   }
 }
 
+// Laps down is measured at the line, as timing screens do: how far the leader had got when this
+// driver started their current lap. Comparing current laps instead counts one too many just after
+// the leader crosses the line.
+function lapsDown(driver, leader, t) {
+  const lap = lapAt(driver, t);
+  const crossed = driver.laps[lap - 1] ?? 0;
+  return Math.max(0, lapAt(leader, crossed) - lap);
+}
+
+// What the tower shows on the right: the interval to the car ahead, or the gap to the leader.
+function gapLabel(driver, ahead, leader, index, t) {
+  if (index === 0) return "Leader";
+  const gap = gapAt(driver, t);
+  if (gap === null) {
+    const down = lapsDown(driver, leader, t);
+    return down > 0 ? `+${down} ${down === 1 ? "Lap" : "Laps"}` : "";
+  }
+  if (state.gapMode === "interval" && ahead && !isOut(ahead, t)) {
+    const aheadGap = gapAt(ahead, t);
+    if (aheadGap !== null) return `+${Math.max(0, gap - aheadGap).toFixed(1)}`;
+  }
+  return `+${gap.toFixed(1)}`;
+}
+
+function setGapMode(mode) {
+  state.gapMode = mode;
+  pressSwitch($("gap-mode"), $("gap-mode").querySelector(`[data-gap="${mode}"]`));
+  if (state.race) updateLeaderboard();
+}
+
 function updateLeaderboard() {
   const t = state.t;
   const list = $("leaderboard");
   const order = runningOrder(t);
-  const leaderLap = lapAt(order[0], t);
   order.forEach((driver, index) => {
     const row = driver.row;
     const out = isOut(driver, t);
     const tyre = tyreAt(driver, t);
-    const gap = gapAt(driver, t);
     const selected = state.selected.includes(driver.num);
     row.classList.toggle("out", out);
     row.classList.toggle("selected", selected);
@@ -336,9 +365,7 @@ function updateLeaderboard() {
     let label = "";
     if (out) label = "Out";
     else if (inPit(driver, t)) label = "Pit";
-    else if (index === 0) label = "Leader";
-    else if (gap !== null) label = `+${gap.toFixed(1)}`;
-    else if (lapAt(driver, t) < leaderLap) label = "Lapped";
+    else label = gapLabel(driver, order[index - 1], order[0], index, t);
     row.querySelector(".gap").textContent = label;
     if (list.children[index] !== row.parentElement) list.insertBefore(row.parentElement, list.children[index]);
   });
@@ -949,6 +976,10 @@ function setStoryOpen(open) {
 
 function wireControls() {
   $("story-toggle").addEventListener("click", () => setStoryOpen(!state.storyOpen));
+  $("gap-mode").addEventListener("click", (event) => {
+    const mode = event.target.closest("button")?.dataset.gap;
+    if (mode) setGapMode(mode);
+  });
   $("clear-drivers").addEventListener("click", () => {
     state.selected = [];
     onSelectionChanged();
@@ -1019,6 +1050,8 @@ function wireControls() {
     } else if (event.key === "l") {
       state.showAllLabels = !state.showAllLabels;
       drawTrack();
+    } else if (event.key === "i") {
+      setGapMode(state.gapMode === "interval" ? "leader" : "interval");
     }
   });
 }

@@ -50,6 +50,10 @@
         <p id="time-label" class="clock">0:00:00</p>
       </div>
       <p id="status-badge" class="flag-strip" data-flag="green" role="status"></p>
+      <div id="gap-mode" class="gap-mode" role="group" aria-label="Gap shown in the tower">
+        <button type="button" data-gap="interval" aria-pressed="true" title="Gap to the car ahead (i)">Interval</button>
+        <button type="button" data-gap="leader" aria-pressed="false" title="Gap to the leader (i)">Leader</button>
+      </div>
       <ol id="leaderboard"></ol>
     </aside>
 

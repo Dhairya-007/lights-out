@@ -205,6 +205,22 @@ button.primary:hover { background: #ff2a2f; }
 .flag-strip[data-flag="red"] { background: var(--red); color: #fff; }
 @keyframes flag-blink { 50% { opacity: .15; } }
 
+.gap-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--hairline); }
+.gap-mode button {
+  min-height: 24px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-stretch: var(--tv-stretch);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.gap-mode button:hover { background: rgba(255, 255, 255, .08); }
+.gap-mode button[aria-pressed="true"] { background: rgba(255, 255, 255, .14); color: #fff; }
+
 #leaderboard { overflow-y: auto; flex: 1; min-height: 0; padding: 0; scrollbar-width: thin; }
 #leaderboard li { margin: 0; }
 
