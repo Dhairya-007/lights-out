@@ -1343,7 +1343,10 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
   state.lastEventCheck = undefined;
   const { name, year } = state.race.meta;
   document.title = `${year} ${name}, Lights Out`;
-  $("race-title").textContent = `${year} ${name}`;
+  const title = $("race-title");
+  title.innerHTML = `<span class="race-name"></span><small></small>`;
+  title.querySelector(".race-name").textContent = name;
+  title.querySelector("small").textContent = [state.race.meta.circuit, year].filter(Boolean).join(" ");
   buildLeaderboard();
   buildFilters();
   buildMoments();

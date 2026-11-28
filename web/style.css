@@ -159,14 +159,28 @@ button.primary:hover { background: #ff2a2f; }
   gap: 16px;
   padding: 8px 16px;
   min-width: 0;
-  background: var(--leader, var(--red));
-  color: var(--on-leader, var(--white));
-  transition: background-color 500ms ease;
+  background: #0b0c10;
+  color: #fff;
+  /* The leader's team colour runs along the edge and changes when the lead does. */
+  box-shadow: inset 0 -4px 0 var(--leader, var(--red));
+  transition: box-shadow 500ms ease;
 }
-.head button { background: #0d0e12; color: #fff; }
-.head button:hover { background: #2a2c35; }
-.head h1 { font-size: 26px; font-weight: 900; font-stretch: 108%; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.leader-note { margin-left: auto; font-size: 17px; font-weight: 700; white-space: nowrap; }
+.head button {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 11px;
+  background: rgba(255, 255, 255, .09);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.head button:hover { background: rgba(255, 255, 255, .18); }
+.head h1 { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 24px; font-weight: 900; font-stretch: var(--tv-stretch); letter-spacing: .04em; text-transform: uppercase; line-height: 1.1; white-space: nowrap; }
+.head h1 .race-name { overflow: hidden; text-overflow: ellipsis; }
+.head h1 small { font-size: 13px; font-weight: 600; letter-spacing: .1em; color: var(--muted); }
+.leader-note { margin-left: auto; font-size: 15px; font-weight: 700; white-space: nowrap; color: var(--muted); }
 
 .tower { grid-area: tower; background: var(--panel); padding: 0 0 4px; display: flex; flex-direction: column; min-height: 0; }
 .tower-head {
@@ -545,9 +559,13 @@ button.primary:hover { background: #ff2a2f; }
     left: 258px;
     max-width: calc(100% - 268px - 660px);
     min-width: 280px;
-    padding: 5px 14px 5px 6px;
+    padding: 5px 16px 5px 10px;
     border-radius: var(--edge);
-    gap: 10px;
+    gap: 12px;
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 4px 0 0 var(--leader, var(--red));
   }
   .head h1 { font-size: 19px; }
   .leader-note { display: none; }
