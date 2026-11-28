@@ -46,6 +46,8 @@ const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
 const POSITION_FLASH_MS = 2400;
 const FASTEST_LAP_FLOOR = 0.85;
+const DEFAULT_PIT_LANE = 24;
+const PIT_CAPTION_POSITIONS = 10;
 // Early laps set a new best almost every time round, so those stay quiet.
 const FASTEST_LAP_QUIET_LAPS = 3;
 
@@ -141,7 +143,7 @@ function isOut(driver, t) {
 }
 
 function inPit(driver, t) {
-  return driver.pits.some((stop) => t >= stop.t && t <= stop.t + (stop.lane ?? 24));
+  return driver.pits.some((stop) => t >= stop.t && t <= stop.t + (stop.lane ?? DEFAULT_PIT_LANE));
 }
 
 function statusAt(t) {
@@ -385,11 +387,14 @@ function updateLeaderboard() {
     badge.textContent = out ? "" : tyre.letter;
     row.style.setProperty("--tyre", tyre.color);
     badge.title = out ? "" : `${tyre.name} tyre, ${tyre.age} laps old`;
+    const pitting = !out && inPit(driver, t);
     let label = "";
     if (out) label = "Out";
-    else if (inPit(driver, t)) label = "Pit";
+    else if (pitting) label = "In pit";
     else label = gapLabel(driver, order[index - 1], order[0], index, t);
-    row.querySelector(".gap").textContent = label;
+    const gapCell = row.querySelector(".gap");
+    gapCell.textContent = label;
+    gapCell.classList.toggle("pit", pitting);
     if (list.children[index] !== row.parentElement) list.insertBefore(row.parentElement, list.children[index]);
   });
 }
@@ -477,10 +482,13 @@ function announce(moment) {
   showCaption(moment.kind, moment.title, moment.detail);
 }
 
-function showCaption(kind, title, detail) {
+// A colour, such as a team's, replaces the one the kind of caption normally has.
+function showCaption(kind, title, detail, color = null) {
   $("lower-title").textContent = title;
   $("lower-detail").textContent = detail;
   $("lower-third").dataset.kind = kind;
+  if (color) $("lower-third").style.setProperty("--kind", color);
+  else $("lower-third").style.removeProperty("--kind");
   $("lower-third").hidden = false;
   clearTimeout(showCaption.timer);
   showCaption.timer = setTimeout(() => { $("lower-third").hidden = true; }, CAPTION_MS);
@@ -533,10 +541,35 @@ function updateBroadcastEvents() {
   const previous = state.lastEventCheck;
   state.lastEventCheck = state.t;
   if (!state.playing || previous === undefined || state.t <= previous) return;
-  const record = state.race.fastestLaps.find((lap) => lap.end > previous && lap.end <= state.t);
+  const crossed = (at) => at > previous && at <= state.t;
+  const record = state.race.fastestLaps.find((lap) => crossed(lap.end));
   if (record && raceLap(record.end) > FASTEST_LAP_QUIET_LAPS) {
     showCaption("fastest", "Fastest lap", `${record.driver.name} ${formatLapTime(record.time, record.official)}, lap ${record.lap}`);
   }
+  const stop = pitStopLeaving(crossed);
+  if (stop) {
+    const { driver, seconds, exit } = stop;
+    const tyre = tyreAt(driver, exit + 1);
+    const onto = tyre.compound === "UNKNOWN" ? "" : `, on ${tyre.name} tyres`;
+    showCaption("pit", "Pit stop", `${driver.name} ${seconds.toFixed(1)}s${onto}`, driver.color);
+  }
+}
+
+// The best placed car leaving the pits right now, if it is in the top ten or selected.
+// Covering every stop would fill the screen with captions during a pit window.
+function pitStopLeaving(crossed) {
+  const stops = [];
+  for (const driver of state.race.drivers) {
+    for (const stop of driver.pits) {
+      const exit = stop.t + (stop.lane ?? DEFAULT_PIT_LANE);
+      if (!stop.stop || !crossed(exit) || isOut(driver, exit)) continue;
+      const position = positionAt(driver, exit);
+      if (position <= PIT_CAPTION_POSITIONS || state.selected.includes(driver.num)) {
+        stops.push({ driver, seconds: stop.stop, exit, position });
+      }
+    }
+  }
+  return stops.sort((a, b) => a.position - b.position)[0] ?? null;
 }
 
 function jumpToMoment(moment) {
