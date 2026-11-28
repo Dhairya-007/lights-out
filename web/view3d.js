@@ -37,6 +37,9 @@ const OVERVIEW_TILT = 0.95;
 const TV_STATIONS = 22;
 const TV_SETBACK = 28; // metres beyond the barrier
 const TV_HEIGHT = 17;
+const KERB_CORNER = 0.45;
+const KERB_STRIPE = 1; // metres per colour
+const LIMIT_LINE = 0.22; // metres wide
 const FENCE_HEIGHT = 3.4;
 const FENCE_MESH = 0.9; // metres per repeat of the wire pattern
 const FENCE_POST_EVERY = 2; // track samples, a few metres apart
@@ -176,7 +179,16 @@ function makeTextures() {
       context.stroke();
     }
   });
-  return { asphalt, grass, gravel, banner, fence };
+  // Kerb stripes a metre long each, red then white, with a darker lip on the track side.
+  const kerb = canvasTexture(128, 32, (context, width, height) => {
+    context.fillStyle = "#d4241f";
+    context.fillRect(0, 0, width / 2, height);
+    context.fillStyle = "#f1f1ef";
+    context.fillRect(width / 2, 0, width / 2, height);
+    context.fillStyle = "rgba(0, 0, 0, .18)";
+    context.fillRect(0, 0, width, height * 0.12);
+  });
+  return { asphalt, grass, gravel, banner, fence, kerb };
 }
 
 function ribbon(samples, left, right, { colorOf, uvLength = 1, uvWidth = 1, include = () => true } = {}) {
@@ -824,11 +836,9 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const surface = owned(new THREE.Mesh(ribbon(samples, side(-TRACK_HALF_WIDTH, 0.12), side(TRACK_HALF_WIDTH, 0.12), { uvLength: 34 }), surfaceMaterial));
     surface.receiveShadow = true;
 
-    const lines = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
-    const edgeColor = (index) => {
-      if (corner[index] < 0.45) return 0xf4f4f4;
-      return Math.floor(index / 2) % 2 ? 0xe8251f : 0xf8f8f8;
-    };
+    const kerbMaterial = new THREE.MeshStandardMaterial({ map: textures.kerb, roughness: 0.55, side: THREE.DoubleSide });
+    const lineMaterial = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.6, side: THREE.DoubleSide });
+    const isKerb = (index) => corner[index] >= KERB_CORNER && corner[(index + 1) % samples.length] >= KERB_CORNER;
     const grassMaterial = new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.96, side: THREE.DoubleSide });
     const street = STREET_CIRCUITS.test(race.meta.name);
     const gravelMaterial = new THREE.MeshStandardMaterial({
@@ -850,10 +860,19 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const dummy = new THREE.Object3D();
 
     for (const direction of [-1, 1]) {
+      // Corners get raised red and white kerbs, sloping up away from the track. Straights carry
+      // on in asphalt to the grass, with a white track limit line all the way round.
       owned(new THREE.Mesh(ribbon(samples,
-        side(direction * TRACK_HALF_WIDTH, 0.16),
-        side(direction * route.edge, 0.16),
-        { colorOf: edgeColor }), lines)).receiveShadow = true;
+        side(direction * TRACK_HALF_WIDTH, 0.14),
+        side(direction * route.edge, 0.21),
+        { uvLength: KERB_STRIPE * 2, uvWidth: direction, include: isKerb }), kerbMaterial)).receiveShadow = true;
+      owned(new THREE.Mesh(ribbon(samples,
+        side(direction * TRACK_HALF_WIDTH, 0.12),
+        side(direction * route.edge, 0.12),
+        { uvLength: 34, include: (index) => !isKerb(index) }), surfaceMaterial)).receiveShadow = true;
+      owned(new THREE.Mesh(ribbon(samples,
+        side(direction * (TRACK_HALF_WIDTH - LIMIT_LINE), 0.125),
+        side(direction * TRACK_HALF_WIDTH, 0.125)), lineMaterial)).receiveShadow = true;
 
       owned(new THREE.Mesh(worldGrassUv(ribbon(samples,
         (index) => vergeAt(route, direction, index, route.edge),
