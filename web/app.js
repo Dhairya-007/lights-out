@@ -45,6 +45,9 @@ const ENGINE_MAX_SPEED = 2;
 const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
 const POSITION_FLASH_MS = 2400;
+const FASTEST_LAP_FLOOR = 0.85;
+// Early laps set a new best almost every time round, so those stay quiet.
+const FASTEST_LAP_QUIET_LAPS = 3;
 
 const state = {
   races: [],
@@ -366,9 +369,11 @@ function updateLeaderboard() {
   const t = state.t;
   const list = $("leaderboard");
   const order = runningOrder(t);
+  const fastest = fastestLapAt(t);
   order.forEach((driver, index) => {
     const row = driver.row;
     const out = isOut(driver, t);
+    row.classList.toggle("fastest", !out && fastest?.driver === driver);
     const tyre = tyreAt(driver, t);
     const selected = state.selected.includes(driver.num);
     row.classList.toggle("out", out);
@@ -469,12 +474,69 @@ function announce(moment) {
   const wasPlaying = state.announced !== undefined && state.playing;
   state.announced = moment;
   if (!moment || !wasPlaying) return;
-  $("lower-title").textContent = moment.title;
-  $("lower-detail").textContent = moment.detail;
-  $("lower-third").dataset.kind = moment.kind;
+  showCaption(moment.kind, moment.title, moment.detail);
+}
+
+function showCaption(kind, title, detail) {
+  $("lower-title").textContent = title;
+  $("lower-detail").textContent = detail;
+  $("lower-third").dataset.kind = kind;
   $("lower-third").hidden = false;
-  clearTimeout(announce.timer);
-  announce.timer = setTimeout(() => { $("lower-third").hidden = true; }, CAPTION_MS);
+  clearTimeout(showCaption.timer);
+  showCaption.timer = setTimeout(() => { $("lower-third").hidden = true; }, CAPTION_MS);
+}
+
+// Official times show to the millisecond. Times worked out from lap starts are only good to a
+// tenth, so they show one decimal rather than pretend to more.
+function formatLapTime(seconds, official = true) {
+  const digits = official ? 3 : 1;
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(digits).padStart(digits + 3, "0")}`;
+}
+
+// Each lap runs from its start for its official duration. Races built before durations were
+// recorded fall back to the time between lap starts, which can't measure the final lap and
+// skips lap 1, the standing start. Anything far quicker than the median is a timing glitch.
+function findFastestLaps(race) {
+  const laps = [];
+  for (const driver of race.drivers) {
+    driver.laps.forEach((start, index) => {
+      const official = driver.times?.[index];
+      if (official) {
+        laps.push({ driver, lap: index + 1, time: official, end: start + official, official: true });
+      } else if (index >= 1 && index + 1 < driver.laps.length) {
+        const next = driver.laps[index + 1];
+        laps.push({ driver, lap: index + 1, time: next - start, end: next, official: false });
+      }
+    });
+  }
+  if (!laps.length) return [];
+  const times = laps.map((lap) => lap.time).sort((a, b) => a - b);
+  const floor = times[times.length >> 1] * FASTEST_LAP_FLOOR;
+  const records = [];
+  let best = Infinity;
+  for (const lap of laps.filter((candidate) => candidate.time >= floor).sort((a, b) => a.end - b.end)) {
+    if (lap.time < best) {
+      best = lap.time;
+      records.push(lap);
+    }
+  }
+  return records;
+}
+
+function fastestLapAt(t) {
+  const records = state.race.fastestLaps;
+  return records[lastIndexAtOrBefore(records.map((record) => record.end), t)] ?? null;
+}
+
+// Graphics that fire when playback crosses a moment in time, such as a new fastest lap.
+function updateBroadcastEvents() {
+  const previous = state.lastEventCheck;
+  state.lastEventCheck = state.t;
+  if (!state.playing || previous === undefined || state.t <= previous) return;
+  const record = state.race.fastestLaps.find((lap) => lap.end > previous && lap.end <= state.t);
+  if (record && raceLap(record.end) > FASTEST_LAP_QUIET_LAPS) {
+    showCaption("fastest", "Fastest lap", `${record.driver.name} ${formatLapTime(record.time, record.official)}, lap ${record.lap}`);
+  }
 }
 
 function jumpToMoment(moment) {
@@ -764,6 +826,7 @@ function refresh() {
 
 function seek(t) {
   state.t = Math.max(0, Math.min(t, state.race.duration));
+  state.lastEventCheck = undefined;
   refresh();
   syncUrl();
 }
@@ -794,6 +857,7 @@ function tick(now) {
   if (now - state.lastPanels > PANEL_TICK_MS) {
     state.lastPanels = now;
     updateSound();
+    updateBroadcastEvents();
     updateLeaderboard();
     updateMoments();
     updateCards();
@@ -1117,6 +1181,7 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
     for (const driver of race.drivers) driver.posTimes = driver.pos.map((change) => change[0]);
     race.minX = Math.min(...race.track.x);
     race.maxX = Math.max(...race.track.x);
+    race.fastestLaps = findFastestLaps(race);
     state.race = race;
   } catch (error) {
     if (token === loadToken) loading.textContent = `This race did not load (${error.message}). Check your connection and reload the page.`;
@@ -1130,6 +1195,7 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
   state.announced = undefined;
   $("lower-third").hidden = true;
   state.lastRadioCheck = undefined;
+  state.lastEventCheck = undefined;
   const { name, year } = state.race.meta;
   document.title = `${year} ${name}, Lights Out`;
   $("race-title").textContent = `${year} ${name}`;
