@@ -53,6 +53,29 @@ const SLOW_FRAME_LIMIT = 45;
 const NEAREST_WINDOW = 60;
 const WHEEL_RADIUS = 0.36;
 const COMPOUND = { SOFT: 0xe8251f, MEDIUM: 0xffd100, HARD: 0xf4f4f4, INTERMEDIATE: 0x2fbf63, WET: 0x2f7fe0, UNKNOWN: 0x888888 };
+// The colours the cars are actually painted. Timing feeds give each team a broadcast colour for
+// graphics, which is often far from the car: Mercedes reads teal and Red Bull a bright blue. The
+// 3D cars use these instead, with the accent on the wing endplates. Unknown teams keep the feed colour.
+const LIVERIES = [
+  { team: /red bull racing/i, body: 0x1d2a52, accent: 0xe4002b },
+  { team: /mclaren/i, body: 0xff7a00, accent: 0x18191b },
+  { team: /ferrari/i, body: 0xd40b12, accent: 0x18191b },
+  { team: /mercedes/i, body: 0x2a2c30, accent: 0x00d2be },
+  { team: /aston martin/i, body: 0x00594f, accent: 0xcedc00 },
+  { team: /alpine/i, body: 0x0b5bc4, accent: 0xff69b4 },
+  { team: /williams/i, body: 0x0b2b63, accent: 0x00a0de },
+  { team: /haas/i, body: 0xeceeef, accent: 0xd71921 },
+  { team: /sauber/i, body: 0x3ad646, accent: 0x161616 },
+  { team: /racing bulls|^rb$/i, body: 0xf1f2f4, accent: 0x1c3fbf },
+  { team: /audi/i, body: 0x9ea2a8, accent: 0xe30613 },
+  { team: /cadillac/i, body: 0x151617, accent: 0xf2f2f2 },
+];
+
+function liveryOf(driver) {
+  const known = LIVERIES.find(({ team }) => team.test(driver.team));
+  return known ?? { body: new THREE.Color(driver.color).getHex(), accent: 0x18191b };
+}
+
 const CROWD = [0xe8251f, 0xf4f4f4, 0x1d6fe0, 0xffd100, 0xff7a1a, 0x1fb86a, 0x202024, 0xd92f8f];
 
 function seededRandom(seed) {
@@ -332,13 +355,9 @@ function carParts() {
     plate(1.95, 0.025, 0.24, 0, 0.13, 2.62),
     plate(1.55, 0.02, 0.2, 0, 0.21, 2.44, -0.35),
     plate(1.45, 0.02, 0.16, 0, 0.3, 2.28, -0.6),
-    plate(0.03, 0.34, 0.62, -0.98, 0.25, 2.52),
-    plate(0.03, 0.34, 0.62, 0.98, 0.25, 2.52),
     plate(1.04, 0.025, 0.36, 0, 0.98, -2.42, 0.18),
     plate(1.0, 0.02, 0.16, 0, 1.08, -2.62, 0.5),
     plate(0.9, 0.02, 0.2, 0, 0.5, -2.46, 0.2),
-    plate(0.03, 0.82, 0.86, -0.54, 0.72, -2.4),
-    plate(0.03, 0.82, 0.86, 0.54, 0.72, -2.4),
     plate(0.04, 0.5, 0.14, -0.12, 0.74, -2.34),
     plate(0.04, 0.5, 0.14, 0.12, 0.74, -2.34),
     plate(0.16, 0.08, 0.14, 0, 0.98, -0.42),
@@ -368,6 +387,13 @@ function carParts() {
   helmet.setAttribute("color", new THREE.Float32BufferAttribute(new Array(helmet.attributes.position.count * 3).fill(1), 3));
   return {
     paint, carbon, hub, band,
+    // Wing endplates carry the livery's accent colour.
+    accent: [
+      plate(0.03, 0.34, 0.62, -0.98, 0.25, 2.52),
+      plate(0.03, 0.34, 0.62, 0.98, 0.25, 2.52),
+      plate(0.03, 0.82, 0.86, -0.54, 0.72, -2.4),
+      plate(0.03, 0.82, 0.86, 0.54, 0.72, -2.4),
+    ],
     tyres: { front: tyre(0.32), rear: tyre(0.42) },
     wheels: [
       { x: -0.82, z: 1.72, front: true, side: -1 }, { x: 0.82, z: 1.72, front: true, side: 1 },
@@ -1143,16 +1169,16 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   }
 
   // The car number in white on the nose, the way it is painted on the real cars.
-  function numberMaterial(driver) {
+  function numberMaterial(driver, ink) {
     const texture = canvasTexture(128, 76, (context, width, height) => {
       context.clearRect(0, 0, width, height);
       context.font = "italic 900 64px Saira, system-ui, sans-serif";
       context.textAlign = "center";
       context.textBaseline = "middle";
       context.lineWidth = 6;
-      context.strokeStyle = "rgba(0, 0, 0, .55)";
+      context.strokeStyle = ink === "#ffffff" ? "rgba(0, 0, 0, .55)" : "rgba(255, 255, 255, .5)";
       context.strokeText(String(driver.num), width / 2, height / 2 + 3);
-      context.fillStyle = "#ffffff";
+      context.fillStyle = ink;
       context.fillText(String(driver.num), width / 2, height / 2 + 3);
     }, false);
     return new THREE.MeshStandardMaterial({ map: texture, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -1160,20 +1186,30 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function buildCars() {
     const paints = new Map();
+    const accents = new Map();
     const cars = race.drivers.map((driver) => {
-      if (!paints.has(driver.color)) {
+      const livery = liveryOf(driver);
+      if (!accents.has(livery.accent)) {
+        accents.set(livery.accent, new THREE.MeshPhysicalMaterial({ color: livery.accent, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.1 }));
+      }
+      if (!paints.has(livery.body)) {
         // Glossy clear-coated paint that picks up the sky, the biggest step from toy to car.
-        paints.set(driver.color, new THREE.MeshPhysicalMaterial({
-          color: driver.color, roughness: 0.36, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.08,
+        paints.set(livery.body, new THREE.MeshPhysicalMaterial({
+          color: livery.body, roughness: 0.36, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.08,
           vertexColors: true, envMap: scene.environment, envMapIntensity: 0.24,
         }));
       }
-      const paint = paints.get(driver.color);
+      const paint = paints.get(livery.body);
       const group = new THREE.Group();
       const body = new THREE.Group();
       group.add(body);
       for (const geometry of parts.paint) {
         const mesh = new THREE.Mesh(geometry, paint);
+        mesh.castShadow = true;
+        body.add(mesh);
+      }
+      for (const geometry of parts.accent) {
+        const mesh = new THREE.Mesh(geometry, accents.get(livery.accent));
         mesh.castShadow = true;
         body.add(mesh);
       }
@@ -1185,7 +1221,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const helmet = new THREE.Mesh(parts.helmet, paint);
       helmet.position.set(0, 0.74, 0.12);
       body.add(helmet);
-      const number = new THREE.Mesh(parts.number, numberMaterial(driver));
+      const light = new THREE.Color(livery.body).getHSL({}).l > 0.6;
+      const number = new THREE.Mesh(parts.number, numberMaterial(driver, light ? "#121316" : "#ffffff"));
       number.position.set(0, 0.39, 1.92);
       number.rotation.set(-Math.PI / 2 + 0.2, 0, 0);
       body.add(number);
@@ -1215,6 +1252,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       world.add(group);
       return { driver, group, body, wheels, label, dot, rainLight, nearest: 0, heading: 0, lean: 0, pitch: 0, lastHeading: 0 };
     });
+    // Accent materials go in with the paints so they are freed when the race changes.
+    accents.forEach((material, color) => paints.set(`accent-${color}`, material));
     return { cars, paints };
   }
 
