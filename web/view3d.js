@@ -406,10 +406,58 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   let cameraHeading = 0;
   let slowFrames = 0;
   let useBloom = true;
+  // Multiview: extra onboard cameras drawn into regions of the same canvas, and how much of the
+  // right side they cover, so the main shot can stay centred on what is left.
+  let insets = [];
+  let sideCover = 0;
 
   function draw() {
     if (useBloom) composer.render();
     else renderer.render(scene, camera);
+    drawInsets();
+  }
+
+  // Every inset shares the one WebGL context and scene, so the circuit is only uploaded once.
+  // Scissoring keeps each render, and its clear, inside its own rectangle.
+  function drawInsets() {
+    if (!built || !insets.length) return;
+    const height = canvas.clientHeight;
+    const hidden = [];
+    for (const car of built.cars) {
+      for (const sprite of [car.label, car.dot]) {
+        if (sprite.visible) {
+          hidden.push(sprite);
+          sprite.visible = false;
+        }
+      }
+    }
+    renderer.setScissorTest(true);
+    for (const inset of insets) {
+      const { x, y, width, height: tall } = inset.rect;
+      const bottom = height - y - tall;
+      renderer.setViewport(x, bottom, width, tall);
+      renderer.setScissor(x, bottom, width, tall);
+      renderer.render(scene, inset.camera);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, canvas.clientWidth, height);
+    hidden.forEach((sprite) => { sprite.visible = true; });
+  }
+
+  function aimInset(inset, seconds) {
+    const car = built.cars.find((candidate) => candidate.driver === inset.driver);
+    if (!car || !car.group.visible) return;
+    const { position } = car.group;
+    const turn = THREE.MathUtils.euclideanModulo(car.heading - inset.heading + Math.PI, Math.PI * 2) - Math.PI;
+    inset.heading = seconds >= 1 ? car.heading : inset.heading + turn * (1 - Math.exp(-seconds * 6));
+    const forward = new THREE.Vector3(Math.sin(inset.heading), 0, Math.cos(inset.heading));
+    const speed = car.driver.spd[Math.min(carAt(car.driver, lastT).index, car.driver.spd.length - 1)];
+    const { camera: view } = inset;
+    view.position.copy(position).addScaledVector(forward, 0.55).setY(position.y + 1.18);
+    view.fov = 66 + (speed / 340) * 12;
+    view.aspect = inset.rect.width / inset.rect.height;
+    view.lookAt(position.x + forward.x * 45, position.y + 0.6, position.z + forward.z * 45);
+    view.updateProjectionMatrix();
   }
 
   function clearWorld() {
@@ -1110,7 +1158,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const wide = width >= WIDE_LAYOUT && mode !== "overview";
-    if (wide) camera.setViewOffset(width, height, 0, height * VIEW_LIFT, width, height);
+    const shift = sideCover / 2;
+    if (wide || shift) camera.setViewOffset(width, height, shift, wide ? height * VIEW_LIFT : 0, width, height);
     else camera.clearViewOffset();
   }
 
@@ -1156,6 +1205,22 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       });
     },
 
+    // Onboard cameras for multiview: [{ driver, rect: { x, y, width, height } }] in canvas pixels.
+    // `cover` is how much of the right side the multiview column hides.
+    setInsets(next, cover = 0) {
+      const previous = new Map(insets.map((inset) => [inset.driver, inset]));
+      insets = next.filter(({ rect }) => rect.width > 0 && rect.height > 0).map(({ driver, rect }) => {
+        const kept = previous.get(driver);
+        return kept ? Object.assign(kept, { rect }) : { driver, rect, heading: 0, camera: new THREE.PerspectiveCamera(66, 16 / 9, 0.3, 60000) };
+      });
+      if (cover !== sideCover) {
+        sideCover = cover;
+        frameView();
+        camera.updateProjectionMatrix();
+      }
+      lastDraw = 0;
+    },
+
     // How close the camera is to the followed car, used to mix its engine sound.
     presence() {
       if (!built) return 0;
@@ -1180,6 +1245,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         placeSun(car.group.position);
         aimCamera(car, seconds);
       }
+      insets.forEach((inset) => aimInset(inset, seconds));
       draw();
       if (useBloom && frame < 500) {
         slowFrames = frame > SLOW_FRAME_MS ? slowFrames + 1 : Math.max(slowFrames - 1, 0);
