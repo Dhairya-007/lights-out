@@ -1450,6 +1450,16 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     else camera.clearViewOffset();
   }
 
+  // Haze the colour of the horizon. At ground level it starts close, so distant trees and stands
+  // fade as they do on TV. The overview looks down from far above the circuit, so there it starts
+  // far out, or the whole track would sit in fog.
+  function placeHaze() {
+    if (!built || !scene.fog) return;
+    const [near, far] = mode === "overview" ? [3, 9] : [0.45, 4.2];
+    scene.fog.near = built.span * near;
+    scene.fog.far = built.span * far;
+  }
+
   function placeSun(target) {
     sun.target.position.copy(target);
     sun.position.copy(target).addScaledVector(sunDirection, 420);
@@ -1471,14 +1481,15 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const lamps = buildGantry(route);
       const { cars, paints } = buildCars();
       built = { ...route, heightAt: route.groundAt, surface, lamps, cars, paints };
-      // Haze the colour of the horizon, close enough that distant trees and stands fade as they do on TV.
-      scene.fog = new THREE.Fog(0xc6d3df, route.span * 0.45, route.span * 4.2);
+      scene.fog = new THREE.Fog(0xc6d3df, 1, 2);
+      placeHaze();
       this.resize();
       placeOverview();
     },
 
     setCamera(next) {
       mode = next;
+      placeHaze();
       station = -1;
       cameraMoved = false;
       controls.enabled = mode === "overview";
