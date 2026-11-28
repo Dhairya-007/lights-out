@@ -44,6 +44,7 @@ const CAMERAS = ["overview", "chase", "onboard", "trackside", "helicopter"];
 const ENGINE_MAX_SPEED = 2;
 const OVERLAY_WIDTH = 900;
 const CAPTION_MS = 4500;
+const POSITION_FLASH_MS = 2400;
 
 const state = {
   races: [],
@@ -311,8 +312,24 @@ function buildLeaderboard() {
     row.addEventListener("click", () => toggleDriver(driver.num));
     item.append(row);
     driver.row = row;
+    driver.shownPosition = null;
     list.append(item);
   }
+}
+
+// A place gained or lost flashes the position green or red for a moment, as TV towers do.
+// Only during playback, so dragging the timeline doesn't light up the whole tower.
+function flashPosition(driver, position, out) {
+  const before = driver.shownPosition;
+  driver.shownPosition = out ? null : position;
+  if (!state.playing || before === null || out || before === position) return;
+  const row = driver.row;
+  const kind = position < before ? "gained" : "lost";
+  row.classList.remove("gained", "lost");
+  void row.offsetWidth;
+  row.classList.add(kind);
+  clearTimeout(row.flashTimer);
+  row.flashTimer = setTimeout(() => row.classList.remove(kind), POSITION_FLASH_MS);
 }
 
 // Laps down is measured at the line, as timing screens do: how far the leader had got when this
@@ -358,6 +375,7 @@ function updateLeaderboard() {
     row.classList.toggle("selected", selected);
     row.setAttribute("aria-pressed", String(selected));
     row.querySelector(".pos").textContent = out ? "" : index + 1;
+    flashPosition(driver, index + 1, out);
     const badge = row.querySelector(".tyre");
     badge.textContent = out ? "" : tyre.letter;
     row.style.setProperty("--tyre", tyre.color);

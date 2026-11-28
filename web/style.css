@@ -246,7 +246,11 @@ button.primary:hover { background: #ff2a2f; }
   text-align: left;
 }
 .row:hover { background: rgba(255, 255, 255, .07); }
-.row .pos { text-align: center; color: #fff; font-weight: 800; font-size: 16px; }
+.row .pos { align-self: stretch; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px; }
+.row.gained .pos { animation: pos-gained 2.4s ease-out; }
+.row.lost .pos { animation: pos-lost 2.4s ease-out; }
+@keyframes pos-gained { 0%, 70% { background: var(--flag-green); color: #03130a; } }
+@keyframes pos-lost { 0%, 70% { background: var(--red); color: #fff; } }
 .row .bar { width: 4px; height: 62%; border-radius: 1px; background: var(--team); }
 .row .code { font-weight: 800; }
 .row .gap { text-align: right; color: #d5d8e0; font-weight: 600; font-size: 15px; white-space: nowrap; }
@@ -603,6 +607,8 @@ button.primary:hover { background: #ff2a2f; }
   button, .head, .story { transition: none; }
   .lower-third { animation: none; }
   .flag-strip::before { animation: none; }
+  .row.gained .pos { animation: none; background: var(--flag-green); color: #03130a; }
+  .row.lost .pos { animation: none; background: var(--red); }
   .flag-strip { transition: none; }
   .circuit:hover { transform: none; }
 }
