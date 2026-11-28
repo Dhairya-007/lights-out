@@ -303,6 +303,16 @@ function carParts() {
   ]), 24, 0.03, 8);
 
   const paint = [body, pod(-1), pod(1)];
+  // Paint darkens towards the floor, like the fades on modern liveries, and reads as shape from a distance.
+  for (const geometry of paint) {
+    const position = geometry.attributes.position;
+    const colors = [];
+    for (let index = 0; index < position.count; index += 1) {
+      const shade = THREE.MathUtils.lerp(0.42, 1, THREE.MathUtils.smoothstep(position.getY(index), 0.12, 0.62));
+      colors.push(shade, shade, shade);
+    }
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  }
   const carbon = [
     floor,
     halo,
@@ -337,10 +347,13 @@ function carParts() {
     geometry.rotateZ(Math.PI / 2);
     return geometry;
   };
-  const hub = new THREE.CylinderGeometry(0.215, 0.215, 0.44, 18);
+  // Wheel covers over 18 inch rims, as current cars run, instead of a bare chrome hub.
+  const hub = new THREE.CylinderGeometry(0.25, 0.25, 0.445, 24);
   hub.rotateZ(Math.PI / 2);
-  const band = new THREE.TorusGeometry(0.28, 0.012, 8, 32);
+  const band = new THREE.TorusGeometry(0.29, 0.02, 8, 36);
   band.rotateY(Math.PI / 2);
+  const helmet = new THREE.SphereGeometry(0.125, 18, 14);
+  helmet.setAttribute("color", new THREE.Float32BufferAttribute(new Array(helmet.attributes.position.count * 3).fill(1), 3));
   return {
     paint, carbon, hub, band,
     tyres: { front: tyre(0.32), rear: tyre(0.42) },
@@ -348,7 +361,8 @@ function carParts() {
       { x: -0.82, z: 1.72, front: true, side: -1 }, { x: 0.82, z: 1.72, front: true, side: 1 },
       { x: -0.78, z: -1.8, front: false, side: -1 }, { x: 0.78, z: -1.8, front: false, side: 1 },
     ],
-    helmet: new THREE.SphereGeometry(0.125, 18, 14),
+    helmet,
+    number: new THREE.PlaneGeometry(0.34, 0.2),
     light: new THREE.BoxGeometry(0.1, 0.1, 0.03),
   };
 }
@@ -490,7 +504,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   const parts = carParts();
   const carbon = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.42, metalness: 0.35 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.88 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.28, metalness: 0.9 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.35, metalness: 0.6 });
   const compoundBands = Object.fromEntries(Object.entries(COMPOUND).map(([name, color]) => [
     name, new THREE.MeshStandardMaterial({ color, roughness: 0.5 }),
   ]));
@@ -1109,12 +1123,30 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     return lamps;
   }
 
+  // The car number in white on the nose, the way it is painted on the real cars.
+  function numberMaterial(driver) {
+    const texture = canvasTexture(128, 76, (context, width, height) => {
+      context.clearRect(0, 0, width, height);
+      context.font = "italic 900 64px Saira, system-ui, sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.lineWidth = 6;
+      context.strokeStyle = "rgba(0, 0, 0, .55)";
+      context.strokeText(String(driver.num), width / 2, height / 2 + 3);
+      context.fillStyle = "#ffffff";
+      context.fillText(String(driver.num), width / 2, height / 2 + 3);
+    }, false);
+    return new THREE.MeshStandardMaterial({ map: texture, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  }
+
   function buildCars() {
     const paints = new Map();
     const cars = race.drivers.map((driver) => {
       if (!paints.has(driver.color)) {
+        // Glossy clear-coated paint that picks up the sky, the biggest step from toy to car.
         paints.set(driver.color, new THREE.MeshPhysicalMaterial({
-          color: driver.color, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2,
+          color: driver.color, roughness: 0.36, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.08,
+          vertexColors: true, envMap: scene.environment, envMapIntensity: 0.24,
         }));
       }
       const paint = paints.get(driver.color);
@@ -1134,6 +1166,10 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const helmet = new THREE.Mesh(parts.helmet, paint);
       helmet.position.set(0, 0.74, 0.12);
       body.add(helmet);
+      const number = new THREE.Mesh(parts.number, numberMaterial(driver));
+      number.position.set(0, 0.39, 1.92);
+      number.rotation.set(-Math.PI / 2 + 0.2, 0, 0);
+      body.add(number);
       const rainLight = owned(new THREE.Mesh(parts.light, new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1208, emissiveIntensity: 0 })), body);
       rainLight.position.set(0, 0.5, -2.56);
 
