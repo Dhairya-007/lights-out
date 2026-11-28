@@ -1221,8 +1221,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       if (!paints.has(livery.body)) {
         // Glossy clear-coated paint that picks up the sky, the biggest step from toy to car.
         paints.set(livery.body, new THREE.MeshPhysicalMaterial({
-          color: livery.body, roughness: 0.36, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.08,
-          vertexColors: true, envMap: scene.environment, envMapIntensity: 0.24,
+          color: livery.body, roughness: 0.42, metalness: 0, specularIntensity: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.2,
+          vertexColors: true, envMap: scene.environment, envMapIntensity: 0.12,
         }));
       }
       const paint = paints.get(livery.body);
