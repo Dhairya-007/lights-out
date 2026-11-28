@@ -307,26 +307,48 @@ button.primary:hover { background: #ff2a2f; }
   left: 50%;
   bottom: 118px;
   transform: translateX(-50%);
+  --kind-ink: #fff;
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  max-width: min(640px, calc(100% - 32px));
-  padding: 9px 18px 9px 16px;
-  background: #fff;
-  color: #0d0e12;
-  box-shadow: inset 8px 0 0 var(--kind);
+  align-items: stretch;
+  max-width: min(680px, calc(100% - 32px));
+  padding: 0;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
   border-radius: 4px;
-  animation: caption-in 180ms ease-out;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  animation: caption-in 280ms cubic-bezier(.2, .8, .2, 1);
 }
-.lower-third strong { font-size: 20px; font-weight: 900; white-space: nowrap; padding-left: 4px; }
-.lower-third span { font-size: 15px; font-weight: 600; }
+/* The title sits on a tab of the caption's colour, cut at an angle like a broadcast lower third. */
+.lower-third strong {
+  display: flex;
+  align-items: center;
+  padding: 8px 26px 8px 16px;
+  margin-right: -10px;
+  background: var(--kind);
+  color: var(--kind-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  font-size: 19px;
+  font-weight: 900;
+  font-stretch: var(--tv-stretch);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.lower-third span { display: flex; align-items: center; padding: 8px 18px 8px 20px; font-size: 16px; font-weight: 600; }
+.lower-third span:empty { display: none; }
 .lower-third[data-kind="pass"] { --kind: var(--blue); }
 .lower-third[data-kind="undercut"], .lower-third[data-kind="overcut"] { --kind: #c04dff; }
-.lower-third[data-kind="status"] { --kind: var(--yellow); }
-.lower-third[data-kind="radio"] { --kind: var(--green); }
-.lower-third[data-kind="retire"] { --kind: #0d0e12; }
+.lower-third[data-kind="status"] { --kind: var(--yellow); --kind-ink: #111; }
+.lower-third[data-kind="radio"] { --kind: var(--green); --kind-ink: #04150b; }
+.lower-third[data-kind="retire"] { --kind: #fff; --kind-ink: #0d0e12; }
 .lower-third[data-kind="fastest"] { --kind: var(--purple); }
-@keyframes caption-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes caption-in {
+  from { opacity: 0; transform: translate(-50%, 10px); clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
 
 .race-control {
   --flag: var(--yellow);

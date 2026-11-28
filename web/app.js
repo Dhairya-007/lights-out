@@ -489,8 +489,14 @@ function showCaption(kind, title, detail, color = null) {
   $("lower-title").textContent = title;
   $("lower-detail").textContent = detail;
   $("lower-third").dataset.kind = kind;
-  if (color) $("lower-third").style.setProperty("--kind", color);
-  else $("lower-third").style.removeProperty("--kind");
+  const caption = $("lower-third");
+  if (color) {
+    caption.style.setProperty("--kind", color);
+    caption.style.setProperty("--kind-ink", inkOn(color));
+  } else {
+    caption.style.removeProperty("--kind");
+    caption.style.removeProperty("--kind-ink");
+  }
   $("lower-third").hidden = false;
   clearTimeout(showCaption.timer);
   showCaption.timer = setTimeout(() => { $("lower-third").hidden = true; }, CAPTION_MS);
