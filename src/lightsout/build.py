@@ -41,6 +41,14 @@ def race_start(race_control: list[dict], laps: list[dict]) -> float:
     return min(starts)
 
 
+def _resumes(message: dict, text: str) -> bool:
+    """A red flag ends with a green flag, or with the session starting again after a standing restart,
+    which race control announces as SESSION STARTED with no green flag at all (Monaco 2024)."""
+    if message.get("flag") == "GREEN":
+        return True
+    return message.get("category") == "SessionStatus" and ("STARTED" in text or "RESUMED" in text)
+
+
 def status_periods(race_control: list[dict], start: float, end: float) -> list[dict]:
     """Group race control messages into safety car, VSC and red flag periods."""
     periods: list[dict] = []
@@ -68,7 +76,7 @@ def status_periods(race_control: list[dict], start: float, end: float) -> list[d
                 open_period = {"kind": "VSC" if virtual else "SC", "start": round(t, 1)}
             elif "ENDING" in text or "IN THIS LAP" in text:
                 close(t)
-        elif open_period and open_period["kind"] == "RED" and message.get("flag") == "GREEN":
+        elif open_period and open_period["kind"] == "RED" and _resumes(message, text):
             close(t)
     close(end)
     return periods
