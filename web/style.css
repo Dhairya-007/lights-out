@@ -557,7 +557,7 @@ button.primary:hover { background: #ff2a2f; }
     z-index: 6;
     top: 10px;
     left: 258px;
-    max-width: calc(100% - 268px - 660px);
+    max-width: calc(100% - 268px - 770px);
     min-width: 280px;
     padding: 5px 16px 5px 10px;
     border-radius: var(--edge);
@@ -569,6 +569,7 @@ button.primary:hover { background: #ff2a2f; }
   }
   .head h1 { font-size: 19px; }
   .leader-note { display: none; }
+  .head h1 small { display: none; }
 
   .tower {
     position: absolute;
@@ -706,6 +707,126 @@ button.primary:hover { background: #ff2a2f; }
   .cards { flex-direction: column; }
   .gap-chart { height: 190px; flex: none; }
   .story { max-height: 500px; }
+}
+
+/* Multiview: the main camera on the left, two onboards and a timing screen down the right. */
+.multiview { display: none; }
+#view-multi { display: none; }
+
+@media (min-width: 1100px) {
+  #view-multi { display: inline-block; }
+  .replay { --mv-width: clamp(360px, 31vw, 560px); }
+  .multiview:not([hidden]) {
+    position: absolute;
+    z-index: 4;
+    top: 62px;
+    right: 10px;
+    bottom: 108px;
+    width: var(--mv-width);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .onboard {
+    position: relative;
+    flex: none;
+    margin: 0;
+    aspect-ratio: 16 / 9;
+    border-radius: 4px;
+    outline: 1px solid rgba(255, 255, 255, .16);
+    outline-offset: -1px;
+  }
+  .onboard-tag {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: rgba(8, 9, 13, .78);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  .onboard-bar {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    display: flex;
+    align-items: stretch;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgba(8, 9, 13, .86);
+    font-stretch: var(--tv-stretch);
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    line-height: 22px;
+  }
+  .onboard-bar > * { padding: 0 7px; font-size: 14px; font-weight: 800; }
+  .ob-pos { background: #fff; color: #0d0e12; }
+  .ob-num { background: var(--team); color: var(--on-team); font-weight: 900; }
+  .ob-name { font-weight: 900; }
+  .ob-speed { color: var(--muted); font-weight: 700; min-width: 7ch; text-align: right; }
+  .ob-gear { background: rgba(255, 255, 255, .14); min-width: 2.2ch; text-align: center; }
+
+  .timing {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    pointer-events: auto;
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-radius: 4px;
+  }
+  .timing table { width: 100%; border-collapse: collapse; font-size: 13px; font-stretch: var(--tv-stretch); white-space: nowrap; }
+  .timing th {
+    position: sticky;
+    top: 0;
+    padding: 5px 6px;
+    background: #15161d;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-align: right;
+    text-transform: uppercase;
+  }
+  .timing th:nth-child(-n + 2) { text-align: left; }
+  .timing td { padding: 2px 6px; border-bottom: 1px solid var(--hairline); text-align: right; font-weight: 600; line-height: 19px; }
+  .timing tr.selected td { background: rgba(255, 255, 255, .08); }
+  .timing tr.out td { color: #6f7483; }
+  .timing .t-pos { text-align: center; font-weight: 800; width: 2.4em; }
+  .timing .t-driver { text-align: left; font-weight: 800; letter-spacing: .04em; }
+  .timing .t-driver i { display: inline-block; width: 3px; height: 13px; margin-right: 7px; vertical-align: -2px; background: var(--team); border-radius: 1px; }
+  .timing .t-gap, .timing .t-int { color: #d5d8e0; text-transform: uppercase; }
+  .timing .overall { color: #d79bff; }
+  .timing .personal { color: #4be38a; }
+  .timing .t-tyre b {
+    display: inline-grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    margin-right: 4px;
+    vertical-align: -3px;
+    border: 2px solid var(--tyre);
+    border-radius: 50%;
+    color: var(--tyre);
+    font-size: 8px;
+    font-weight: 900;
+  }
+  .timing .t-tyre b:empty { display: none; }
+  .timing .t-tyre span { color: var(--muted); }
+
+  .multiview-on .compare { right: calc(var(--mv-width) + 20px); }
+  .multiview-on #track, .multiview-on .height-note { display: none !important; }
+  .multiview-on .lower-third, .multiview-on .race-control { left: calc((100% - var(--mv-width) - 20px) / 2); }
+}
+
+@media (min-width: 1600px) {
+  .head h1 small { display: inline; }
 }
 
 @media (prefers-reduced-motion: reduce) {

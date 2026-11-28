@@ -49,6 +49,7 @@ const RACE_CONTROL_MS = 5000;
 const POSITION_FLASH_MS = 2400;
 const ROW_SLIDE_MS = 420;
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+const MULTIVIEW_WIDTH = window.matchMedia("(min-width: 1100px)");
 const BATTLE_TREND_SECONDS = 20;
 const BATTLE_TREND_MIN = 0.15;
 const FASTEST_LAP_FLOOR = 0.85;
@@ -68,6 +69,7 @@ const state = {
   gapMode: "interval",
   showAllLabels: true,
   view: "3d",
+  multiview: false,
   camera: "chase",
   storyOpen: false,
   lastFrame: 0,
@@ -680,6 +682,7 @@ function onSelectionChanged() {
   updateCards();
   computeTrackView();
   view3d?.resize();
+  layoutMultiview();
   updateLeaderboard();
   drawGapChart();
   drawTrack();
@@ -982,6 +985,7 @@ function refresh() {
   drawTrack();
   updateClock();
   updateLeaderboard();
+  updateMultiview();
   updateCards();
   updateMoments();
   drawGapChart();
@@ -1022,6 +1026,7 @@ function tick(now) {
     updateSound();
     updateBroadcastEvents();
     updateLeaderboard();
+    updateMultiview();
     updateMoments();
     updateCards();
     drawGapChart();
@@ -1113,6 +1118,8 @@ function shareUrl() {
   url.searchParams.set("t", String(Math.round(state.t)));
   if (state.selected.length) url.searchParams.set("drivers", selectedDrivers().map((d) => d.code).join(","));
   else url.searchParams.delete("drivers");
+  if (state.multiview && state.view === "3d") url.searchParams.set("layout", "multi");
+  else url.searchParams.delete("layout");
   if (state.view === "3d") {
     url.searchParams.delete("view");
     url.searchParams.set("camera", state.camera);
@@ -1178,7 +1185,7 @@ async function setView(view) {
   $("scene").hidden = !is3d;
   $("camera-switch").hidden = !is3d;
   $("height-note").hidden = !is3d;
-  pressSwitch($("view-map").parentElement, is3d ? $("view-3d") : $("view-map"));
+  pressSwitch($("view-map").parentElement, !is3d ? $("view-map") : state.multiview ? $("view-multi") : $("view-3d"));
   if (state.race) {
     // Let the browser paint the loading message before the circuit is built.
     if (is3d) {
@@ -1189,9 +1196,135 @@ async function setView(view) {
     }
     computeTrackView();
     $("loading").hidden = true;
+    layoutMultiview();
     drawTrack();
     syncUrl();
   }
+}
+
+function multiviewOn() {
+  return state.view === "3d" && state.multiview && MULTIVIEW_WIDTH.matches;
+}
+
+async function setMultiview(on) {
+  state.multiview = on;
+  await setView("3d");
+}
+
+// The onboards follow the two selected drivers, or the selected driver and the car ahead,
+// or failing that the top two.
+function onboardDrivers() {
+  const running = runningOrder(state.t).filter((driver) => !isOut(driver, state.t));
+  const picked = selectedDrivers().filter((driver) => !isOut(driver, state.t));
+  if (picked.length >= 2) return picked.slice(0, 2);
+  if (picked.length === 1) {
+    const place = running.indexOf(picked[0]);
+    const partner = running[place > 0 ? place - 1 : place + 1];
+    return partner ? [picked[0], partner] : picked;
+  }
+  return running.slice(0, 2);
+}
+
+// Tells the 3D view where the onboard frames sit, measured only when the layout or the drivers change.
+function layoutMultiview() {
+  const on = multiviewOn();
+  $("replay").classList.toggle("multiview-on", on);
+  $("multiview").hidden = !on;
+  if (!view3d || !state.race) return;
+  if (!on) {
+    state.onboards = [];
+    view3d.setInsets([], 0);
+    return;
+  }
+  const drivers = onboardDrivers();
+  state.onboards = drivers;
+  const canvas = $("scene").getBoundingClientRect();
+  const column = $("multiview").getBoundingClientRect();
+  const frames = [...document.querySelectorAll("#multiview .onboard")];
+  frames.forEach((frame, slot) => { frame.hidden = !drivers[slot]; });
+  view3d.setInsets(drivers.map((driver, slot) => {
+    const box = frames[slot].getBoundingClientRect();
+    return { driver, rect: { x: box.left - canvas.left, y: box.top - canvas.top, width: box.width, height: box.height } };
+  }), canvas.right - column.left + 10);
+}
+
+function buildTimingScreen() {
+  $("timing-rows").replaceChildren(...state.race.drivers.map(() => {
+    const row = document.createElement("tr");
+    row.innerHTML = `<td class="t-pos"></td><td class="t-driver"><i></i><span></span></td><td class="t-gap"></td>
+      <td class="t-int"></td><td class="t-last"></td><td class="t-best"></td><td class="t-tyre"><b></b><span></span></td><td class="t-pits"></td>`;
+    return row;
+  }));
+}
+
+// The most recent lap a driver has finished by time t, including slow ones such as pit laps.
+function lastLapAt(driver, t) {
+  for (let index = lapAt(driver, t) - 1; index >= 0; index -= 1) {
+    const official = driver.times?.[index];
+    const end = official ? driver.laps[index] + official : driver.laps[index + 1];
+    if (end !== undefined && end <= t) {
+      return { lap: index + 1, time: official || end - driver.laps[index], official: Boolean(official), end };
+    }
+  }
+  return null;
+}
+
+// Purple for the fastest lap of the race so far, green for a driver's own best, as timing screens show.
+function lapClass(driver, lap, overall, personal) {
+  if (!lap) return "";
+  if (overall?.driver === driver && overall.lap === lap.lap) return "overall";
+  if (personal?.lap === lap.lap) return "personal";
+  return "";
+}
+
+function updateMultiview() {
+  if (!multiviewOn() || !state.race) return;
+  const t = state.t;
+  const order = runningOrder(t);
+  const wanted = onboardDrivers();
+  if (wanted.some((driver, slot) => driver !== state.onboards?.[slot]) || wanted.length !== state.onboards?.length) layoutMultiview();
+
+  document.querySelectorAll("#multiview .onboard").forEach((frame, slot) => {
+    const driver = state.onboards[slot];
+    if (!driver) return;
+    const { index } = carAt(driver, t);
+    frame.style.setProperty("--team", driver.color);
+    frame.style.setProperty("--on-team", inkOn(driver.color));
+    frame.querySelector(".ob-pos").textContent = `P${order.indexOf(driver) + 1}`;
+    frame.querySelector(".ob-num").textContent = driver.num;
+    frame.querySelector(".ob-name").textContent = surname(driver);
+    frame.querySelector(".ob-speed").textContent = `${driver.spd[index]} km/h`;
+    frame.querySelector(".ob-gear").textContent = driver.gear[index] || "N";
+  });
+
+  const overall = fastestLapAt(t);
+  const rows = $("timing-rows").children;
+  order.forEach((driver, index) => {
+    const cells = rows[index].children;
+    const out = isOut(driver, t);
+    const tyre = tyreAt(driver, t);
+    const last = out ? null : lastLapAt(driver, t);
+    const best = bestLapAt(driver, t);
+    rows[index].classList.toggle("out", out);
+    rows[index].classList.toggle("selected", state.selected.includes(driver.num));
+    rows[index].style.setProperty("--team", driver.color);
+    rows[index].style.setProperty("--tyre", tyre.color);
+    cells[0].textContent = out ? "" : index + 1;
+    cells[1].querySelector("span").textContent = driver.code;
+    const gap = gapAt(driver, t);
+    const pitting = !out && inPit(driver, t);
+    cells[2].textContent = out ? "Out" : pitting ? "Pit" : index === 0 ? "Leader" : gap === null ? gapLabel(driver, order[index - 1], order[0], index, t) : `+${gap.toFixed(1)}`;
+    const ahead = order[index - 1];
+    const aheadGap = ahead ? gapAt(ahead, t) : null;
+    cells[3].textContent = out || index === 0 || gap === null || aheadGap === null ? "" : `+${Math.max(0, gap - aheadGap).toFixed(1)}`;
+    cells[4].textContent = last ? formatLapTime(last.time, last.official) : "";
+    cells[4].className = `t-last ${lapClass(driver, last, overall, best)}`;
+    cells[5].textContent = best ? formatLapTime(best.time, best.official) : "";
+    cells[5].className = `t-best ${lapClass(driver, best, overall, best)}`;
+    cells[6].querySelector("b").textContent = out ? "" : tyre.letter;
+    cells[6].querySelector("span").textContent = out ? "" : tyre.age;
+    cells[7].textContent = driver.pits.filter((stop) => stop.t <= t).length || "";
+  });
 }
 
 async function toggleSound() {
@@ -1231,7 +1364,9 @@ function wireControls() {
   });
   $("volume").addEventListener("input", (event) => sound.setVolume(Number(event.target.value)));
   $("view-map").addEventListener("click", () => setView("map"));
-  $("view-3d").addEventListener("click", () => setView("3d"));
+  $("view-3d").addEventListener("click", () => setMultiview(false));
+  $("view-multi").addEventListener("click", () => setMultiview(true));
+  MULTIVIEW_WIDTH.addEventListener("change", () => { if (state.race) setView(state.view); });
   $("sound").addEventListener("click", toggleSound);
   $("camera-switch").addEventListener("click", (event) => {
     const camera = event.target.closest("button")?.dataset.camera;
@@ -1268,6 +1403,7 @@ function wireControls() {
     if (!state.race || $("replay").hidden) return;
     computeTrackView();
     view3d?.resize();
+    layoutMultiview();
     refresh();
   });
   window.addEventListener("popstate", route);
@@ -1295,6 +1431,8 @@ function wireControls() {
     } else if (event.key === "l") {
       state.showAllLabels = !state.showAllLabels;
       drawTrack();
+    } else if (event.key === "w") {
+      setMultiview(!multiviewOn());
     } else if (event.key === "i") {
       setGapMode(state.gapMode === "interval" ? "leader" : "interval");
     }
@@ -1367,6 +1505,7 @@ async function loadRace(slug, startAt = 0, driverCodes = [], view = state.view, 
   title.querySelector(".race-name").textContent = name;
   title.querySelector("small").textContent = [state.race.meta.circuit, year].filter(Boolean).join(" ");
   buildLeaderboard();
+  buildTimingScreen();
   buildFilters();
   buildMoments();
   buildTimeline();
@@ -1435,6 +1574,7 @@ function route() {
   const params = new URLSearchParams(location.search);
   const slug = params.get("race");
   if (state.races.some((race) => race.slug === slug)) {
+    state.multiview = params.get("layout") === "multi";
     loadRace(slug, Number(params.get("t")) || 0, (params.get("drivers") ?? "").split(","),
       params.get("view") === "map" ? "map" : "3d", params.get("camera") ?? state.camera);
   } else {
