@@ -34,6 +34,8 @@ const ROAD_SMOOTHING = 16; // metres
 const VERGE_SMOOTHING = 28; // samples along the track
 const OVERVIEW_TILT = 0.95;
 const TV_STATIONS = 22;
+const TV_SETBACK = 28; // metres beyond the barrier
+const TV_HEIGHT = 17;
 const LABEL_WIDTH = 0.07;
 const LABEL_HEIGHT = 0.02;
 const TREES = 1500;
@@ -1201,8 +1203,10 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         station = current;
         const index = (current * step + Math.floor(step / 2)) % samples.length;
         const direction = current % 2 ? 1 : -1;
-        camera.position.copy(samples[index]).addScaledVector(sides[index], direction * 56);
-        camera.position.y = Math.max(samples[index].y, built.heightAt(camera.position.x, camera.position.z)) + 13;
+        // A camera tower just outside the barrier, high enough to see over the advertising boards.
+        const reach = built.barrier(direction, index) + TV_SETBACK;
+        camera.position.copy(samples[index]).addScaledVector(sides[index], direction * reach);
+        camera.position.y = Math.max(samples[index].y, built.heightAt(camera.position.x, camera.position.z)) + TV_HEIGHT;
       }
       const distance = camera.position.distanceTo(position);
       camera.fov = THREE.MathUtils.clamp((2 * Math.atan(11 / distance) * 180) / Math.PI, 9, 46);
