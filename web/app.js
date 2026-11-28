@@ -1334,7 +1334,7 @@ function updateMultiview() {
     cells[2].textContent = out ? "Out" : pitting ? "Pit" : index === 0 ? "Leader" : gap === null ? gapLabel(driver, order[index - 1], order[0], index, t) : `+${gap.toFixed(1)}`;
     const ahead = order[index - 1];
     const aheadGap = ahead ? gapAt(ahead, t) : null;
-    cells[3].textContent = out || index === 0 || gap === null || aheadGap === null ? "" : `+${Math.max(0, gap - aheadGap).toFixed(1)}`;
+    cells[3].textContent = out || pitting || index === 0 || gap === null || aheadGap === null ? "" : `+${Math.max(0, gap - aheadGap).toFixed(1)}`;
     cells[4].textContent = last ? formatLapTime(last.time, last.official) : "";
     cells[4].className = `t-last ${lapClass(driver, last, overall, best)}`;
     cells[5].textContent = best ? formatLapTime(best.time, best.official) : "";

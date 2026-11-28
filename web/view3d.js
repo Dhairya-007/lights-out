@@ -522,6 +522,21 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   Object.assign(sky.material.uniforms.mieDirectionalG, { value: 0.7 });
   sky.material.uniforms.sunPosition.value.copy(sunDirection);
   scene.add(sky);
+  // The composer tone maps the whole frame at the end, sky included. Renders that go straight to
+  // the screen, the onboard insets and the low quality path, tone map per material instead, and
+  // the sky skips that, so they draw this tone mapped copy or the sky comes out white.
+  const directSky = sky.clone();
+  directSky.material = sky.material.clone();
+  directSky.material.toneMapped = true;
+  directSky.visible = false;
+  scene.add(directSky);
+  const renderDirect = (view) => {
+    sky.visible = false;
+    directSky.visible = true;
+    renderer.render(scene, view);
+    sky.visible = true;
+    directSky.visible = false;
+  };
 
   const envScene = new THREE.Scene();
   const envSky = sky.clone();
@@ -573,7 +588,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function draw() {
     if (useBloom) composer.render();
-    else renderer.render(scene, camera);
+    else renderDirect(camera);
     drawInsets();
   }
 
@@ -597,7 +612,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const bottom = height - y - tall;
       renderer.setViewport(x, bottom, width, tall);
       renderer.setScissor(x, bottom, width, tall);
-      renderer.render(scene, inset.camera);
+      renderDirect(inset.camera);
     }
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, canvas.clientWidth, height);
