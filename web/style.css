@@ -168,15 +168,42 @@ button.primary:hover { background: #ff2a2f; }
 .head h1 { font-size: 26px; font-weight: 900; font-stretch: 108%; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leader-note { margin-left: auto; font-size: 17px; font-weight: 700; white-space: nowrap; }
 
-.tower { grid-area: tower; background: var(--panel); padding: 0 0 8px; display: flex; flex-direction: column; min-height: 0; }
-.lap-box { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: #fff; color: #0d0e12; margin-bottom: 8px; }
-.lap { font-size: 46px; font-weight: 900; font-stretch: 85%; line-height: 1; }
-.lap small { font-size: 19px; font-weight: 600; margin-left: 5px; }
-.clock { font-size: 16px; font-weight: 600; }
+.tower { grid-area: tower; background: var(--panel); padding: 0 0 4px; display: flex; flex-direction: column; min-height: 0; }
+.tower-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 10px 12px 8px;
+  background: linear-gradient(180deg, #1d1f29, #121319);
+}
+.lap { font-size: 30px; font-weight: 800; font-stretch: 80%; line-height: 1; letter-spacing: .01em; }
+.lap-word { font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
+.lap small { font-size: 19px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+.clock { font-size: 14px; font-weight: 600; color: var(--muted); }
 
-.status-badge { margin: 0 8px 8px; padding: 6px 10px; font-weight: 900; font-size: 18px; color: #111; background: var(--yellow); border-radius: 4px; text-align: center; }
-.status-badge.vsc { background: var(--amber); }
-.status-badge.red { background: var(--red); color: #fff; }
+/* The flag state sits under the lap counter: a thin green line when the track is clear. */
+.flag-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--flag-green);
+  color: #111;
+  font-size: 0;
+  font-weight: 900;
+  font-stretch: var(--tv-stretch);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  transition: height 200ms ease, background-color 200ms ease;
+}
+.flag-strip:not([data-flag="green"]) { height: 30px; font-size: 15px; }
+.flag-strip:not([data-flag="green"])::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: flag-blink 1s steps(2, jump-none) infinite; }
+.flag-strip[data-flag="sc"] { background: var(--yellow); }
+.flag-strip[data-flag="vsc"] { background: repeating-linear-gradient(135deg, var(--yellow) 0 14px, var(--amber) 14px 28px); }
+.flag-strip[data-flag="red"] { background: var(--red); color: #fff; }
+@keyframes flag-blink { 50% { opacity: .15; } }
 
 #leaderboard { overflow-y: auto; flex: 1; min-height: 0; padding: 0; scrollbar-width: thin; }
 #leaderboard li { margin: 0; }
@@ -421,7 +448,7 @@ button.primary:hover { background: #ff2a2f; }
     z-index: 5;
     top: 10px;
     left: 10px;
-    bottom: 108px;
+    max-height: calc(100% - 118px);
     width: 238px;
     background: var(--glass);
     -webkit-backdrop-filter: blur(10px) saturate(140%);
@@ -559,5 +586,7 @@ button.primary:hover { background: #ff2a2f; }
   .circuit:hover .lap, .circuit:focus-visible .lap { transition: none; }
   button, .head, .story { transition: none; }
   .lower-third { animation: none; }
+  .flag-strip::before { animation: none; }
+  .flag-strip { transition: none; }
   .circuit:hover { transform: none; }
 }

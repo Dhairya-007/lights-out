@@ -659,14 +659,14 @@ function updateClock() {
   }
   const lap = Math.min(raceLap(t), total || Infinity);
   $("lap-now").textContent = lap;
-  $("lap-total").textContent = total ? `of ${total}` : "";
+  $("lap-total").textContent = total ? `/${total}` : "";
   $("time-label").textContent = formatClock(t);
   const status = statusAt(t);
   const badge = $("status-badge");
-  badge.hidden = !status;
-  if (status) {
-    badge.textContent = STATUS_LABELS[status.kind];
-    badge.className = `status-badge ${status.kind.toLowerCase()}`;
+  const flag = status ? status.kind.toLowerCase() : "green";
+  if (badge.dataset.flag !== flag) {
+    badge.dataset.flag = flag;
+    badge.textContent = status ? STATUS_LABELS[status.kind] : "";
   }
   const percent = (t / state.race.duration) * 100;
   $("fill").style.width = `${percent}%`;
