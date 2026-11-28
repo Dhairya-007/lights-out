@@ -5,6 +5,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const HEIGHT_SCALE = 2;
 const TRACK_HALF_WIDTH = 7.5;
@@ -34,14 +35,55 @@ const ROAD_SMOOTHING = 16; // metres
 const VERGE_SMOOTHING = 28; // samples along the track
 const OVERVIEW_TILT = 0.95;
 const TV_STATIONS = 22;
+const TV_SETBACK = 28; // metres beyond the barrier
+const TV_HEIGHT = 17;
+const KERB_CORNER = 0.45;
+const KERB_STRIPE = 1; // metres per colour
+const LIMIT_LINE = 0.22; // metres wide
+const FENCE_HEIGHT = 3.4;
+const FENCE_MESH = 0.9; // metres per repeat of the wire pattern
+const FENCE_POST_EVERY = 2; // track samples, a few metres apart
+const FENCE_POST_LENGTH = 5;
+const LABEL_WIDTH = 0.07;
+const LABEL_HEIGHT = 0.02;
 const TREES = 1500;
-const SPECTATORS = 10000;
+const SPECTATORS = 26000;
+const SEAT_PITCH = 0.62; // metres between spectators along a row
 const SLOW_FRAME_MS = 30;
 const SLOW_FRAME_LIMIT = 45;
 const NEAREST_WINDOW = 60;
 const WHEEL_RADIUS = 0.36;
 const COMPOUND = { SOFT: 0xe8251f, MEDIUM: 0xffd100, HARD: 0xf4f4f4, INTERMEDIATE: 0x2fbf63, WET: 0x2f7fe0, UNKNOWN: 0x888888 };
-const CROWD = [0xe8251f, 0xf4f4f4, 0x1d6fe0, 0xffd100, 0xff7a1a, 0x1fb86a, 0x202024, 0xd92f8f];
+// The colours the cars are actually painted. Timing feeds give each team a broadcast colour for
+// graphics, which is often far from the car: Mercedes reads teal and Red Bull a bright blue. The
+// 3D cars use these instead, with the accent on the wing endplates. Unknown teams keep the feed colour.
+const LIVERIES = [
+  { team: /red bull racing/i, body: 0x1d2a52, accent: 0xe4002b },
+  { team: /mclaren/i, body: 0xff7a00, accent: 0x18191b },
+  { team: /ferrari/i, body: 0xd40b12, accent: 0x18191b },
+  { team: /mercedes/i, body: 0x2a2c30, accent: 0x00d2be },
+  { team: /aston martin/i, body: 0x00594f, accent: 0xcedc00 },
+  { team: /alpine/i, body: 0x0b5bc4, accent: 0xff69b4 },
+  { team: /williams/i, body: 0x0b2b63, accent: 0x00a0de },
+  { team: /haas/i, body: 0xeceeef, accent: 0xd71921 },
+  { team: /sauber/i, body: 0x3ad646, accent: 0x161616 },
+  { team: /racing bulls|^rb$/i, body: 0xf1f2f4, accent: 0x1c3fbf },
+  { team: /audi/i, body: 0x9ea2a8, accent: 0xe30613 },
+  { team: /cadillac/i, body: 0x151617, accent: 0xf2f2f2 },
+];
+
+function liveryOf(driver) {
+  const known = LIVERIES.find(({ team }) => team.test(driver.team));
+  return known ?? { body: new THREE.Color(driver.color).getHex(), accent: 0x18191b };
+}
+
+// What a real crowd wears from a distance: mostly dark, white, grey and denim, with team colours
+// mixed in. Repeats weight the draw towards the common ones.
+const CROWD = [
+  0x1c1e22, 0x1c1e22, 0x24262b, 0x2d3a52, 0x2d3a52, 0xe9eaec, 0xe9eaec, 0x8b9097, 0x5e6670,
+  0x3d5a80, 0x46638f, 0x7a2f2f, 0xc8352f, 0xff7a00, 0x1d2a52, 0x00594f, 0xd8cfc0, 0x6b5a48,
+];
+const SKIN = [0xe8c4a8, 0xd9a988, 0xc68a64, 0x9c6a48, 0x6e4a33, 0xf0d2bc];
 
 function seededRandom(seed) {
   let value = seed % 2147483647 || 1;
@@ -87,17 +129,53 @@ function speckle(context, width, height, count, colors, size, random) {
 
 function makeTextures() {
   const random = seededRandom(1234);
-  const asphalt = canvasTexture(512, 512, (context, width, height) => {
-    context.fillStyle = "#4a4c50";
+  // Across the texture (y) is the width of the track and along it (x) is 34 m of road, repeating.
+  const asphalt = canvasTexture(1024, 1024, (context, width, height) => {
+    context.fillStyle = "#47494d";
     context.fillRect(0, 0, width, height);
-    speckle(context, width, height, 26000, ["#3b3d41", "#56585c", "#626467", "#2f3134"], 2.2, random);
-    context.fillStyle = "rgba(20,20,22,.2)";
-    for (const y of [120, 196, 316, 392]) context.fillRect(0, y, width, 26);
+    // Patches of older and newer surface, drawn twice where they cross the edge so the repeat is seamless.
+    for (let index = 0; index < 34; index += 1) {
+      const x = random() * width;
+      const y = random() * height;
+      const radius = 60 + random() * 220;
+      const shade = random() < 0.5 ? "26,27,30" : "92,94,98";
+      for (const shift of [-width, 0, width]) {
+        const glow = context.createRadialGradient(x + shift, y, 0, x + shift, y, radius);
+        glow.addColorStop(0, `rgba(${shade},${0.05 + random() * 0.06})`);
+        glow.addColorStop(1, `rgba(${shade},0)`);
+        context.fillStyle = glow;
+        context.fillRect(x + shift - radius, y - radius, radius * 2, radius * 2);
+      }
+    }
+    // Fine aggregate, kept low in contrast so it reads as texture rather than shimmering grain.
+    speckle(context, width, height, 150000, ["#404246", "#4e5054", "#55575b", "#3c3e42", "#5c5e62"], 1.4, random);
+    // Rubber laid down on the racing line, darkest where the tyres run.
+    const rubber = context.createLinearGradient(0, 0, 0, height);
+    rubber.addColorStop(0, "rgba(16,16,18,0)");
+    rubber.addColorStop(0.28, "rgba(16,16,18,.1)");
+    rubber.addColorStop(0.5, "rgba(16,16,18,.2)");
+    rubber.addColorStop(0.72, "rgba(16,16,18,.1)");
+    rubber.addColorStop(1, "rgba(16,16,18,0)");
+    context.fillStyle = rubber;
+    context.fillRect(0, 0, width, height);
+    for (const centre of [0.43, 0.57]) {
+      const line = context.createLinearGradient(0, (centre - 0.035) * height, 0, (centre + 0.035) * height);
+      line.addColorStop(0, "rgba(12,12,14,0)");
+      line.addColorStop(0.5, "rgba(12,12,14,.16)");
+      line.addColorStop(1, "rgba(12,12,14,0)");
+      context.fillStyle = line;
+      context.fillRect(0, (centre - 0.035) * height, width, 0.07 * height);
+    }
   });
+  // One tile is 64 m of ground. Eight bands give the 8 m mowing stripes of a circuit's verges.
   const grass = canvasTexture(512, 512, (context, width, height) => {
     context.fillStyle = "#559c45";
     context.fillRect(0, 0, width, height);
-    speckle(context, width, height, 26000, ["#4d9340", "#5fa84d", "#488a3b", "#68b055"], 2.5, random);
+    for (let band = 0; band < 8; band += 2) {
+      context.fillStyle = "rgba(205,240,170,.07)";
+      context.fillRect(band * (width / 8), 0, width / 8, height);
+    }
+    speckle(context, width, height, 30000, ["#4f9542", "#5ca44b", "#4a8c3d", "#64ab52"], 2, random);
   });
   const gravel = canvasTexture(256, 256, (context, width, height) => {
     context.fillStyle = "#cdb98f";
@@ -119,7 +197,28 @@ function makeTextures() {
       context.fillText(words[index], index * step + step / 2, height / 2 + 4);
     });
   });
-  return { asphalt, grass, gravel, banner };
+  // Chain-link catch fence: wire on a transparent ground, fading to a light grey veil in the distance.
+  const fence = canvasTexture(64, 64, (context, width, height) => {
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle = "rgba(70, 74, 80, .95)";
+    context.lineWidth = 3;
+    for (const [from, to] of [[[0, 0], [width, height]], [[width, 0], [0, height]], [[-width, 0], [width, height * 2]], [[width * 2, 0], [0, height * 2]]]) {
+      context.beginPath();
+      context.moveTo(...from);
+      context.lineTo(...to);
+      context.stroke();
+    }
+  });
+  // Kerb stripes a metre long each, red then white, with a darker lip on the track side.
+  const kerb = canvasTexture(128, 32, (context, width, height) => {
+    context.fillStyle = "#d4241f";
+    context.fillRect(0, 0, width / 2, height);
+    context.fillStyle = "#f1f1ef";
+    context.fillRect(width / 2, 0, width / 2, height);
+    context.fillStyle = "rgba(0, 0, 0, .18)";
+    context.fillRect(0, 0, width, height * 0.12);
+  });
+  return { asphalt, grass, gravel, banner, fence, kerb };
 }
 
 function ribbon(samples, left, right, { colorOf, uvLength = 1, uvWidth = 1, include = () => true } = {}) {
@@ -246,6 +345,16 @@ function carParts() {
   ]), 24, 0.03, 8);
 
   const paint = [body, pod(-1), pod(1)];
+  // Paint darkens towards the floor, like the fades on modern liveries, and reads as shape from a distance.
+  for (const geometry of paint) {
+    const position = geometry.attributes.position;
+    const colors = [];
+    for (let index = 0; index < position.count; index += 1) {
+      const shade = THREE.MathUtils.lerp(0.42, 1, THREE.MathUtils.smoothstep(position.getY(index), 0.12, 0.62));
+      colors.push(shade, shade, shade);
+    }
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  }
   const carbon = [
     floor,
     halo,
@@ -253,13 +362,9 @@ function carParts() {
     plate(1.95, 0.025, 0.24, 0, 0.13, 2.62),
     plate(1.55, 0.02, 0.2, 0, 0.21, 2.44, -0.35),
     plate(1.45, 0.02, 0.16, 0, 0.3, 2.28, -0.6),
-    plate(0.03, 0.34, 0.62, -0.98, 0.25, 2.52),
-    plate(0.03, 0.34, 0.62, 0.98, 0.25, 2.52),
     plate(1.04, 0.025, 0.36, 0, 0.98, -2.42, 0.18),
     plate(1.0, 0.02, 0.16, 0, 1.08, -2.62, 0.5),
     plate(0.9, 0.02, 0.2, 0, 0.5, -2.46, 0.2),
-    plate(0.03, 0.82, 0.86, -0.54, 0.72, -2.4),
-    plate(0.03, 0.82, 0.86, 0.54, 0.72, -2.4),
     plate(0.04, 0.5, 0.14, -0.12, 0.74, -2.34),
     plate(0.04, 0.5, 0.14, 0.12, 0.74, -2.34),
     plate(0.16, 0.08, 0.14, 0, 0.98, -0.42),
@@ -280,39 +385,94 @@ function carParts() {
     geometry.rotateZ(Math.PI / 2);
     return geometry;
   };
-  const hub = new THREE.CylinderGeometry(0.215, 0.215, 0.44, 18);
+  // Wheel covers over 18 inch rims, as current cars run, instead of a bare chrome hub.
+  const hub = new THREE.CylinderGeometry(0.25, 0.25, 0.445, 24);
   hub.rotateZ(Math.PI / 2);
-  const band = new THREE.TorusGeometry(0.28, 0.012, 8, 32);
+  const band = new THREE.TorusGeometry(0.29, 0.02, 8, 36);
   band.rotateY(Math.PI / 2);
+  const helmet = new THREE.SphereGeometry(0.125, 18, 14);
+  helmet.setAttribute("color", new THREE.Float32BufferAttribute(new Array(helmet.attributes.position.count * 3).fill(1), 3));
   return {
     paint, carbon, hub, band,
+    // Wing endplates carry the livery's accent colour.
+    accent: [
+      plate(0.03, 0.34, 0.62, -0.98, 0.25, 2.52),
+      plate(0.03, 0.34, 0.62, 0.98, 0.25, 2.52),
+      plate(0.03, 0.82, 0.86, -0.54, 0.72, -2.4),
+      plate(0.03, 0.82, 0.86, 0.54, 0.72, -2.4),
+    ],
     tyres: { front: tyre(0.32), rear: tyre(0.42) },
     wheels: [
       { x: -0.82, z: 1.72, front: true, side: -1 }, { x: 0.82, z: 1.72, front: true, side: 1 },
       { x: -0.78, z: -1.8, front: false, side: -1 }, { x: 0.78, z: -1.8, front: false, side: 1 },
     ],
-    helmet: new THREE.SphereGeometry(0.125, 18, 14),
+    helmet,
+    number: new THREE.PlaneGeometry(0.34, 0.2),
     light: new THREE.BoxGeometry(0.1, 0.1, 0.03),
   };
 }
 
-function labelSprite(text) {
+// A broadcast name tag: position on white, a sliver of team colour, then the driver code.
+// It is repainted only when the position changes.
+// A canopy built from a few lumpy spheres, shaded darker underneath like real foliage.
+// Every tree shares it, with size, turn and colour varied per instance.
+function canopyGeometry(lobes, random) {
+  const parts = lobes.map(([x, y, z, radius]) => {
+    const sphere = new THREE.SphereGeometry(radius, 11, 7);
+    sphere.translate(x, y, z);
+    return sphere;
+  });
+  const geometry = mergeGeometries(parts);
+  const position = geometry.attributes.position;
+  const colors = [];
+  let low = Infinity;
+  let high = -Infinity;
+  for (let index = 0; index < position.count; index += 1) {
+    low = Math.min(low, position.getY(index));
+    high = Math.max(high, position.getY(index));
+  }
+  const point = new THREE.Vector3();
+  for (let index = 0; index < position.count; index += 1) {
+    point.fromBufferAttribute(position, index);
+    const bump = 1 + (Math.sin(point.x * 1.7 + point.y * 0.9) * Math.cos(point.z * 1.3 - point.y * 1.1)) * 0.09 + (random() - 0.5) * 0.06;
+    position.setXYZ(index, point.x * bump, low + (point.y - low) * bump, point.z * bump);
+    const shade = 0.55 + 0.45 * ((point.y - low) / (high - low || 1));
+    colors.push(shade, shade, shade);
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function labelSprite(driver) {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
+  canvas.width = 224;
   canvas.height = 64;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#0d0e12";
-  context.fillRect(8, 8, 144, 48);
-  context.font = "800 36px Saira, system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillStyle = "#ffffff";
-  context.fillText(text, 80, 34);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true }));
-  sprite.scale.set(0.05, 0.02, 1);
+  sprite.scale.set(LABEL_WIDTH, LABEL_HEIGHT, 1);
   sprite.renderOrder = 3;
+  sprite.userData.paint = (position) => {
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    if ("fontStretch" in context) context.fontStretch = "semi-condensed";
+    context.fillStyle = "#ffffff";
+    context.fillRect(4, 8, 58, 48);
+    context.fillStyle = "#0d0e12";
+    context.font = "900 34px Saira, system-ui, sans-serif";
+    context.fillText(position < 99 ? String(position) : "", 33, 34);
+    context.fillStyle = driver.color;
+    context.fillRect(62, 8, 8, 48);
+    context.fillStyle = "rgba(10, 11, 16, .92)";
+    context.fillRect(70, 8, 150, 48);
+    context.fillStyle = "#ffffff";
+    context.font = "800 34px Saira, system-ui, sans-serif";
+    context.fillText(driver.code, 145, 34);
+    texture.needsUpdate = true;
+  };
   return sprite;
 }
 
@@ -362,6 +522,21 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   Object.assign(sky.material.uniforms.mieDirectionalG, { value: 0.7 });
   sky.material.uniforms.sunPosition.value.copy(sunDirection);
   scene.add(sky);
+  // The composer tone maps the whole frame at the end, sky included. Renders that go straight to
+  // the screen, the onboard insets and the low quality path, tone map per material instead, and
+  // the sky skips that, so they draw this tone mapped copy or the sky comes out white.
+  const directSky = sky.clone();
+  directSky.material = sky.material.clone();
+  directSky.material.toneMapped = true;
+  directSky.visible = false;
+  scene.add(directSky);
+  const renderDirect = (view) => {
+    sky.visible = false;
+    directSky.visible = true;
+    renderer.render(scene, view);
+    sky.visible = true;
+    directSky.visible = false;
+  };
 
   const envScene = new THREE.Scene();
   const envSky = sky.clone();
@@ -389,7 +564,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   const parts = carParts();
   const carbon = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.42, metalness: 0.35 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.88 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.28, metalness: 0.9 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.35, metalness: 0.6 });
   const compoundBands = Object.fromEntries(Object.entries(COMPOUND).map(([name, color]) => [
     name, new THREE.MeshStandardMaterial({ color, roughness: 0.5 }),
   ]));
@@ -406,10 +581,58 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
   let cameraHeading = 0;
   let slowFrames = 0;
   let useBloom = true;
+  // Multiview: extra onboard cameras drawn into regions of the same canvas, and how much of the
+  // right side they cover, so the main shot can stay centred on what is left.
+  let insets = [];
+  let sideCover = 0;
 
   function draw() {
     if (useBloom) composer.render();
-    else renderer.render(scene, camera);
+    else renderDirect(camera);
+    drawInsets();
+  }
+
+  // Every inset shares the one WebGL context and scene, so the circuit is only uploaded once.
+  // Scissoring keeps each render, and its clear, inside its own rectangle.
+  function drawInsets() {
+    if (!built || !insets.length) return;
+    const height = canvas.clientHeight;
+    const hidden = [];
+    for (const car of built.cars) {
+      for (const sprite of [car.label, car.dot]) {
+        if (sprite.visible) {
+          hidden.push(sprite);
+          sprite.visible = false;
+        }
+      }
+    }
+    renderer.setScissorTest(true);
+    for (const inset of insets) {
+      const { x, y, width, height: tall } = inset.rect;
+      const bottom = height - y - tall;
+      renderer.setViewport(x, bottom, width, tall);
+      renderer.setScissor(x, bottom, width, tall);
+      renderDirect(inset.camera);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, canvas.clientWidth, height);
+    hidden.forEach((sprite) => { sprite.visible = true; });
+  }
+
+  function aimInset(inset, seconds) {
+    const car = built.cars.find((candidate) => candidate.driver === inset.driver);
+    if (!car || !car.group.visible) return;
+    const { position } = car.group;
+    const turn = THREE.MathUtils.euclideanModulo(car.heading - inset.heading + Math.PI, Math.PI * 2) - Math.PI;
+    inset.heading = seconds >= 1 ? car.heading : inset.heading + turn * (1 - Math.exp(-seconds * 6));
+    const forward = new THREE.Vector3(Math.sin(inset.heading), 0, Math.cos(inset.heading));
+    const speed = car.driver.spd[Math.min(carAt(car.driver, lastT).index, car.driver.spd.length - 1)];
+    const { camera: view } = inset;
+    view.position.copy(position).addScaledVector(forward, 0.55).setY(position.y + 1.18);
+    view.fov = 66 + (speed / 340) * 12;
+    view.aspect = inset.rect.width / inset.rect.height;
+    view.lookAt(position.x + forward.x * 45, position.y + 0.6, position.z + forward.z * 45);
+    view.updateProjectionMatrix();
   }
 
   function clearWorld() {
@@ -661,22 +884,43 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const surface = owned(new THREE.Mesh(ribbon(samples, side(-TRACK_HALF_WIDTH, 0.12), side(TRACK_HALF_WIDTH, 0.12), { uvLength: 34 }), surfaceMaterial));
     surface.receiveShadow = true;
 
-    const lines = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
-    const edgeColor = (index) => {
-      if (corner[index] < 0.45) return 0xf4f4f4;
-      return Math.floor(index / 2) % 2 ? 0xe8251f : 0xf8f8f8;
-    };
+    const kerbMaterial = new THREE.MeshStandardMaterial({ map: textures.kerb, roughness: 0.55, side: THREE.DoubleSide });
+    const lineMaterial = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.6, side: THREE.DoubleSide });
+    const isKerb = (index) => corner[index] >= KERB_CORNER && corner[(index + 1) % samples.length] >= KERB_CORNER;
     const grassMaterial = new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.96, side: THREE.DoubleSide });
     const street = STREET_CIRCUITS.test(race.meta.name);
     const gravelMaterial = new THREE.MeshStandardMaterial({
       map: street ? asphalt : textures.gravel, color: street ? 0xb9bcc2 : 0xffffff, roughness: 1, side: THREE.DoubleSide,
     });
 
+    const fence = textures.fence.clone();
+    fence.needsUpdate = true;
+    const fenceMaterial = new THREE.MeshStandardMaterial({
+      map: fence, transparent: true, depthWrite: false, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide,
+    });
+    const postGeometry = new THREE.CylinderGeometry(0.06, 0.07, FENCE_POST_LENGTH, 6);
+    postGeometry.translate(0, FENCE_POST_LENGTH / 2, 0);
+    const posts = {
+      used: 0,
+      mesh: owned(new THREE.InstancedMesh(postGeometry, new THREE.MeshStandardMaterial({ color: 0x8a9099, roughness: 0.4, metalness: 0.7 }),
+        Math.ceil(samples.length / FENCE_POST_EVERY) * 2)),
+    };
+    const dummy = new THREE.Object3D();
+
     for (const direction of [-1, 1]) {
+      // Corners get raised red and white kerbs, sloping up away from the track. Straights carry
+      // on in asphalt to the grass, with a white track limit line all the way round.
       owned(new THREE.Mesh(ribbon(samples,
-        side(direction * TRACK_HALF_WIDTH, 0.16),
-        side(direction * route.edge, 0.16),
-        { colorOf: edgeColor }), lines)).receiveShadow = true;
+        side(direction * TRACK_HALF_WIDTH, 0.14),
+        side(direction * route.edge, 0.21),
+        { uvLength: KERB_STRIPE * 2, uvWidth: direction, include: isKerb }), kerbMaterial)).receiveShadow = true;
+      owned(new THREE.Mesh(ribbon(samples,
+        side(direction * TRACK_HALF_WIDTH, 0.12),
+        side(direction * route.edge, 0.12),
+        { uvLength: 34, include: (index) => !isKerb(index) }), surfaceMaterial)).receiveShadow = true;
+      owned(new THREE.Mesh(ribbon(samples,
+        side(direction * (TRACK_HALF_WIDTH - LIMIT_LINE), 0.125),
+        side(direction * TRACK_HALF_WIDTH, 0.125)), lineMaterial)).receiveShadow = true;
 
       owned(new THREE.Mesh(worldGrassUv(ribbon(samples,
         (index) => vergeAt(route, direction, index, route.edge),
@@ -699,19 +943,37 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         }, { uvLength: 18, include: hasGravel }), gravelMaterial));
       gravel.receiveShadow = true;
 
-      const banner = new THREE.MeshStandardMaterial({ map: textures.banner, roughness: 0.65, side: THREE.DoubleSide });
-      const barrier = owned(new THREE.Mesh(ribbon(samples,
-        (index) => {
-          const point = vergeAt(route, direction, index, route.barrier(direction, index));
-          return point.setY(point.y - 0.3);
-        },
-        (index) => {
-          const point = vergeAt(route, direction, index, route.barrier(direction, index));
-          return point.setY(point.y + 1.3);
-        },
-        { uvLength: direction * 150, include: (index) => direction !== route.pit.side || !nearPits(route, index) }), banner));
+      // Advertising boards face the track. Their backs are plain, so text never shows mirrored.
+      const boardFront = new THREE.MeshStandardMaterial({ map: textures.banner, roughness: 0.65, side: direction < 0 ? THREE.FrontSide : THREE.BackSide });
+      const boardBack = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.8, side: direction < 0 ? THREE.BackSide : THREE.FrontSide });
+      const barrierAt = (lift) => (index) => {
+        const point = vergeAt(route, direction, index, route.barrier(direction, index));
+        return point.setY(point.y + lift);
+      };
+      const open = (index) => direction !== route.pit.side || !nearPits(route, index);
+      const boards = ribbon(samples, barrierAt(-0.3), barrierAt(1.3), { uvLength: direction * 150, include: open });
+      const barrier = owned(new THREE.Mesh(boards, boardFront));
       barrier.castShadow = true;
+      owned(new THREE.Mesh(boards, boardBack));
+
+      // Catch fencing above the boards, on posts every few metres.
+      const fenceTop = street ? FENCE_HEIGHT + 1.2 : FENCE_HEIGHT;
+      owned(new THREE.Mesh(ribbon(samples, barrierAt(1.3), barrierAt(1.3 + fenceTop), {
+        uvLength: FENCE_MESH, uvWidth: fenceTop / FENCE_MESH, include: open,
+      }), fenceMaterial)).renderOrder = 1;
+      for (let index = 0; index < samples.length; index += FENCE_POST_EVERY) {
+        if (!open(index) || posts.used >= posts.mesh.count) continue;
+        const base = barrierAt(-0.3)(index);
+        dummy.position.copy(base);
+        dummy.scale.set(1, (1.6 + fenceTop) / FENCE_POST_LENGTH, 1);
+        dummy.updateMatrix();
+        posts.mesh.setMatrixAt(posts.used, dummy.matrix);
+        posts.used += 1;
+      }
     }
+
+    posts.mesh.count = posts.used;
+    posts.mesh.instanceMatrix.needsUpdate = true;
 
     const line = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2, 0.04, 1.4), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
     const start = samples[0];
@@ -771,7 +1033,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     return true;
   }
 
-  function buildGrandstand(route, index, direction, offset, length, stand, seats, random) {
+  function buildGrandstand(route, index, direction, offset, length, { stand, seating }, seats, random) {
     const side = route.sides[index].clone().multiplyScalar(direction);
     const point = route.samples[index].clone().addScaledVector(side, offset);
     const base = route.groundAt(point.x, point.z);
@@ -787,6 +1049,9 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const tier = owned(new THREE.Mesh(new THREE.BoxGeometry(length, height, 1.8), stand), group);
       tier.position.set(0, height / 2 - 1, row * 1.8);
       tier.castShadow = true;
+      // A row of seats along the front of each tier.
+      const seatRow = owned(new THREE.Mesh(new THREE.BoxGeometry(length, 0.45, 0.55), seating), group);
+      seatRow.position.set(0, height - 1 + 0.22, row * 1.8 - 0.35);
     }
     const top = rows * riser + 12;
     const roof = owned(new THREE.Mesh(new THREE.BoxGeometry(length + 3, 0.5, rows * 1.8 + 7), stand), group);
@@ -801,13 +1066,17 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const color = new THREE.Color();
     const dummy = new THREE.Object3D();
     for (let row = 0; row < rows; row += 1) {
-      for (let across = 0; across < length / 1.1 && seats.used < SPECTATORS; across += 1) {
-        if (random() < 0.08) continue;
-        dummy.position.set(-length / 2 + across * 1.1, (row + 1) * riser + 5.5, row * 1.8 - 0.3);
+      for (let across = 0; across < length / SEAT_PITCH && seats.used < SPECTATORS; across += 1) {
+        if (random() < 0.12) continue;
+        const jitter = (random() - 0.5) * 0.12;
+        dummy.position.set(-length / 2 + across * SEAT_PITCH + jitter, (row + 1) * riser + 5.45, row * 1.8 - 0.3);
+        dummy.scale.setScalar(0.9 + random() * 0.2);
         dummy.updateMatrix();
         dummy.matrix.premultiply(group.matrix);
         seats.mesh.setMatrixAt(seats.used, dummy.matrix);
+        seats.heads.setMatrixAt(seats.used, dummy.matrix);
         seats.mesh.setColorAt(seats.used, color.set(CROWD[Math.floor(random() * CROWD.length)]));
+        seats.heads.setColorAt(seats.used, color.set(SKIN[Math.floor(random() * SKIN.length)]));
         seats.used += 1;
       }
     }
@@ -815,12 +1084,22 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function buildGrandstands(route) {
     const random = seededRandom(route.samples.length + Math.round(route.span));
-    const stand = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.7 });
+    const materials = {
+      stand: new THREE.MeshStandardMaterial({ color: 0xaeb3ba, roughness: 0.85 }),
+      seating: new THREE.MeshStandardMaterial({ color: 0x23406f, roughness: 0.6 }),
+    };
+    // A seated spectator: a torso in their clothes and a head, each coloured per person.
+    const torso = new THREE.BoxGeometry(0.44, 0.62, 0.34);
+    torso.translate(0, 0.31, 0);
+    const head = new THREE.SphereGeometry(0.12, 8, 6);
+    head.translate(0, 0.76, 0.02);
     const seats = {
       used: 0,
-      mesh: owned(new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 1.05, 0.5), new THREE.MeshStandardMaterial({ roughness: 0.75 }), SPECTATORS)),
+      mesh: owned(new THREE.InstancedMesh(torso, new THREE.MeshStandardMaterial({ roughness: 0.85 }), SPECTATORS)),
+      heads: owned(new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ roughness: 0.7 }), SPECTATORS)),
     };
     seats.mesh.frustumCulled = false;
+    seats.heads.frustumCulled = false;
     const count = route.samples.length;
     const order = route.bend.map((value, index) => ({ value: Math.abs(value), index })).sort((a, b) => b.value - a.value);
     const spots = [{ index: route.pit.index, direction: -route.pit.side, length: 170 }];
@@ -832,12 +1111,14 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     for (const { index, direction, length } of spots) {
       const offset = route.verge(direction, index) + 6;
       if (fits(route, index, direction, offset, length, 22)) {
-        buildGrandstand(route, index, direction, offset, length, stand, seats, random);
+        buildGrandstand(route, index, direction, offset, length, materials, seats, random);
       }
     }
-    seats.mesh.count = seats.used;
-    seats.mesh.instanceMatrix.needsUpdate = true;
-    if (seats.mesh.instanceColor) seats.mesh.instanceColor.needsUpdate = true;
+    for (const mesh of [seats.mesh, seats.heads]) {
+      mesh.count = seats.used;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   function buildPitBuilding(route) {
@@ -864,14 +1145,19 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function buildTrees(route) {
     const random = seededRandom(Math.round(route.span) * 7 + 3);
-    const crown = new THREE.IcosahedronGeometry(7, 1);
-    crown.scale(1, 1.35, 1);
-    crown.translate(0, 13, 0);
-    const trunk = new THREE.CylinderGeometry(0.7, 1, 8, 6);
-    trunk.translate(0, 4, 0);
-    const crowns = owned(new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), TREES));
-    const trunks = owned(new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 1 }), TREES));
-    crowns.castShadow = true;
+    // Broadleaf trees with a wide, lumpy crown, and tall narrow poplars for the tree lines.
+    const broad = canopyGeometry([[0, 13, 0, 6.2], [3.6, 11.5, 1.2, 4.6], [-3.4, 11.8, -1, 4.8], [0.8, 15.6, -1.8, 4.4], [-1.2, 10.8, 3.2, 4.2]], random);
+    const poplar = canopyGeometry([[0, 10, 0, 3.4], [0, 14.5, 0, 3.1], [0, 18.5, 0, 2.5], [0.6, 12, 0.8, 2.6]], random);
+    const trunk = new THREE.CylinderGeometry(0.45, 0.8, 9, 7);
+    trunk.translate(0, 4.5, 0);
+    const leaves = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+    const kinds = [broad, poplar].map((geometry) => {
+      const crowns = owned(new THREE.InstancedMesh(geometry, leaves, TREES));
+      crowns.castShadow = true;
+      return { crowns, planted: 0 };
+    });
+    const trunks = owned(new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }), TREES));
+    trunks.castShadow = true;
     const spot = new THREE.Object3D();
     const color = new THREE.Color();
     const anchors = route.coarse;
@@ -881,16 +1167,20 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const z = (random() - 0.5) * route.span * 4.1;
       if (Math.sin(x / 190) + Math.cos(z / 160) < -0.2) continue;
       if (anchors.some((point) => (point.x - x) ** 2 + (point.z - z) ** 2 < 10000)) continue;
+      const kind = kinds[random() < 0.25 ? 1 : 0];
       spot.position.set(x, route.groundAt(x, z) - 0.5, z);
       spot.rotation.y = random() * 6;
-      spot.scale.setScalar(0.75 + random() * 0.9);
+      const size = 0.7 + random() * 0.8;
+      spot.scale.set(size * (0.9 + random() * 0.2), size * (0.85 + random() * 0.3), size * (0.9 + random() * 0.2));
       spot.updateMatrix();
-      crowns.setMatrixAt(planted, spot.matrix);
+      kind.crowns.setMatrixAt(kind.planted, spot.matrix);
+      kind.crowns.setColorAt(kind.planted, color.setHSL(0.21 + random() * 0.09, 0.32 + random() * 0.2, 0.2 + random() * 0.11));
+      kind.planted += 1;
       trunks.setMatrixAt(planted, spot.matrix);
-      crowns.setColorAt(planted, color.setHSL(0.26 + random() * 0.08, 0.48, 0.24 + random() * 0.12));
       planted += 1;
     }
-    crowns.count = trunks.count = planted;
+    kinds.forEach(({ crowns, planted: count }) => { crowns.count = count; });
+    trunks.count = planted;
   }
 
   function buildGantry(route) {
@@ -919,20 +1209,48 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     return lamps;
   }
 
+  // The car number in white on the nose, the way it is painted on the real cars.
+  function numberMaterial(driver, ink) {
+    const texture = canvasTexture(128, 76, (context, width, height) => {
+      context.clearRect(0, 0, width, height);
+      context.font = "italic 900 64px Saira, system-ui, sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.lineWidth = 6;
+      context.strokeStyle = ink === "#ffffff" ? "rgba(0, 0, 0, .55)" : "rgba(255, 255, 255, .5)";
+      context.strokeText(String(driver.num), width / 2, height / 2 + 3);
+      context.fillStyle = ink;
+      context.fillText(String(driver.num), width / 2, height / 2 + 3);
+    }, false);
+    return new THREE.MeshStandardMaterial({ map: texture, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  }
+
   function buildCars() {
     const paints = new Map();
+    const accents = new Map();
     const cars = race.drivers.map((driver) => {
-      if (!paints.has(driver.color)) {
-        paints.set(driver.color, new THREE.MeshPhysicalMaterial({
-          color: driver.color, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2,
+      const livery = liveryOf(driver);
+      if (!accents.has(livery.accent)) {
+        accents.set(livery.accent, new THREE.MeshPhysicalMaterial({ color: livery.accent, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.1 }));
+      }
+      if (!paints.has(livery.body)) {
+        // Glossy clear-coated paint that picks up the sky, the biggest step from toy to car.
+        paints.set(livery.body, new THREE.MeshPhysicalMaterial({
+          color: livery.body, roughness: 0.42, metalness: 0, specularIntensity: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.2,
+          vertexColors: true, envMap: scene.environment, envMapIntensity: 0.12,
         }));
       }
-      const paint = paints.get(driver.color);
+      const paint = paints.get(livery.body);
       const group = new THREE.Group();
       const body = new THREE.Group();
       group.add(body);
       for (const geometry of parts.paint) {
         const mesh = new THREE.Mesh(geometry, paint);
+        mesh.castShadow = true;
+        body.add(mesh);
+      }
+      for (const geometry of parts.accent) {
+        const mesh = new THREE.Mesh(geometry, accents.get(livery.accent));
         mesh.castShadow = true;
         body.add(mesh);
       }
@@ -944,6 +1262,11 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const helmet = new THREE.Mesh(parts.helmet, paint);
       helmet.position.set(0, 0.74, 0.12);
       body.add(helmet);
+      const light = new THREE.Color(livery.body).getHSL({}).l > 0.6;
+      const number = new THREE.Mesh(parts.number, numberMaterial(driver, light ? "#121316" : "#ffffff"));
+      number.position.set(0, 0.39, 1.92);
+      number.rotation.set(-Math.PI / 2 + 0.2, 0, 0);
+      body.add(number);
       const rainLight = owned(new THREE.Mesh(parts.light, new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1208, emissiveIntensity: 0 })), body);
       rainLight.position.set(0, 0.5, -2.56);
 
@@ -964,12 +1287,14 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         return { pivot, spin, band, front };
       });
 
-      const label = owned(labelSprite(driver.code), group);
+      const label = owned(labelSprite(driver), group);
       const dot = owned(dotSprite(driver.color), group);
       dot.position.y = 2;
       world.add(group);
       return { driver, group, body, wheels, label, dot, rainLight, nearest: 0, heading: 0, lean: 0, pitch: 0, lastHeading: 0 };
     });
+    // Accent materials go in with the paints so they are freed when the race changes.
+    accents.forEach((material, color) => paints.set(`accent-${color}`, material));
     return { cars, paints };
   }
 
@@ -1007,6 +1332,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function moveCars(t, selected, showLabels, seconds) {
     const { cx, cy, samples } = built;
+    const followed = focus();
     const elapsed = Math.min(Math.abs(t - lastT), 2);
     // Fixed-size sprites still grow with a narrow lens, so undo the camera zoom.
     const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(42) / 2);
@@ -1056,9 +1382,16 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const far = mode === "overview" || mode === "helicopter";
       dot.visible = far;
       dot.scale.setScalar((isSelected ? 0.034 : 0.024) * zoom);
-      label.scale.set(0.05 * zoom, 0.02 * zoom, 1);
+      label.scale.set(LABEL_WIDTH * zoom, LABEL_HEIGHT * zoom, 1);
       label.position.y = far ? 3 : 2.1;
-      label.visible = isSelected || (showLabels && far && positionAt(driver, t) <= 3);
+      const position = positionAt(driver, t);
+      // From behind or inside the followed car its own tag would float over the car ahead.
+      const riding = (mode === "chase" || mode === "onboard") && driver === followed;
+      label.visible = !riding && (isSelected || (showLabels && far && position <= 3));
+      if (label.visible && car.labelPosition !== position) {
+        car.labelPosition = position;
+        label.userData.paint(position);
+      }
     }
   }
 
@@ -1096,8 +1429,10 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         station = current;
         const index = (current * step + Math.floor(step / 2)) % samples.length;
         const direction = current % 2 ? 1 : -1;
-        camera.position.copy(samples[index]).addScaledVector(sides[index], direction * 56);
-        camera.position.y = Math.max(samples[index].y, built.heightAt(camera.position.x, camera.position.z)) + 13;
+        // A camera tower just outside the barrier, high enough to see over the advertising boards.
+        const reach = built.barrier(direction, index) + TV_SETBACK;
+        camera.position.copy(samples[index]).addScaledVector(sides[index], direction * reach);
+        camera.position.y = Math.max(samples[index].y, built.heightAt(camera.position.x, camera.position.z)) + TV_HEIGHT;
       }
       const distance = camera.position.distanceTo(position);
       camera.fov = THREE.MathUtils.clamp((2 * Math.atan(11 / distance) * 180) / Math.PI, 9, 46);
@@ -1110,7 +1445,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const wide = width >= WIDE_LAYOUT && mode !== "overview";
-    if (wide) camera.setViewOffset(width, height, 0, height * VIEW_LIFT, width, height);
+    const shift = sideCover / 2;
+    if (wide || shift) camera.setViewOffset(width, height, shift, wide ? height * VIEW_LIFT : 0, width, height);
     else camera.clearViewOffset();
   }
 
@@ -1135,7 +1471,8 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const lamps = buildGantry(route);
       const { cars, paints } = buildCars();
       built = { ...route, heightAt: route.groundAt, surface, lamps, cars, paints };
-      scene.fog = new THREE.Fog(0xcfdce6, route.span * 3, route.span * 9);
+      // Haze the colour of the horizon, close enough that distant trees and stands fade as they do on TV.
+      scene.fog = new THREE.Fog(0xc6d3df, route.span * 0.45, route.span * 4.2);
       this.resize();
       placeOverview();
     },
@@ -1154,6 +1491,22 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       built?.lamps.forEach((lamp, index) => {
         lamp.material.emissiveIntensity = index < count ? 70 : 0;
       });
+    },
+
+    // Onboard cameras for multiview: [{ driver, rect: { x, y, width, height } }] in canvas pixels.
+    // `cover` is how much of the right side the multiview column hides.
+    setInsets(next, cover = 0) {
+      const previous = new Map(insets.map((inset) => [inset.driver, inset]));
+      insets = next.filter(({ rect }) => rect.width > 0 && rect.height > 0).map(({ driver, rect }) => {
+        const kept = previous.get(driver);
+        return kept ? Object.assign(kept, { rect }) : { driver, rect, heading: 0, camera: new THREE.PerspectiveCamera(66, 16 / 9, 0.3, 60000) };
+      });
+      if (cover !== sideCover) {
+        sideCover = cover;
+        frameView();
+        camera.updateProjectionMatrix();
+      }
+      lastDraw = 0;
     },
 
     // How close the camera is to the followed car, used to mix its engine sound.
@@ -1180,6 +1533,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
         placeSun(car.group.position);
         aimCamera(car, seconds);
       }
+      insets.forEach((inset) => aimInset(inset, seconds));
       draw();
       if (useBloom && frame < 500) {
         slowFrames = frame > SLOW_FRAME_MS ? slowFrames + 1 : Math.max(slowFrames - 1, 0);

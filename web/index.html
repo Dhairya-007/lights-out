@@ -45,11 +45,15 @@
     <p id="lower-third" class="lower-third" role="status" hidden><strong id="lower-title"></strong><span id="lower-detail"></span></p>
 
     <aside class="tower" aria-label="Running order">
-      <div class="lap-box">
-        <p class="lap"><span id="lap-now">–</span><small id="lap-total"></small></p>
+      <div class="tower-head">
+        <p class="lap"><span class="lap-word">Lap</span><span id="lap-now">–</span><small id="lap-total"></small></p>
         <p id="time-label" class="clock">0:00:00</p>
       </div>
-      <p id="status-badge" class="status-badge" hidden></p>
+      <p id="status-badge" class="flag-strip" data-flag="green" role="status"></p>
+      <div id="gap-mode" class="gap-mode" role="group" aria-label="Gap shown in the tower">
+        <button type="button" data-gap="interval" aria-pressed="true" title="Gap to the car ahead (i)">Interval</button>
+        <button type="button" data-gap="leader" aria-pressed="false" title="Gap to the leader (i)">Leader</button>
+      </div>
       <ol id="leaderboard"></ol>
     </aside>
 
@@ -60,6 +64,7 @@
         <div class="switch" role="group" aria-label="View">
           <button id="view-map" type="button" aria-pressed="true">Map</button>
           <button id="view-3d" type="button" aria-pressed="false">3D</button>
+          <button id="view-multi" type="button" aria-pressed="false" title="Main camera, two onboards and live timing (w)">Multiview</button>
         </div>
         <div id="camera-switch" class="switch" role="group" aria-label="Camera" hidden>
           <button type="button" data-camera="overview" aria-pressed="true">Overview</button>
@@ -75,6 +80,10 @@
         </label>
       </div>
       <p id="loading" class="loading">Loading race</p>
+      <div id="race-control" class="race-control" role="status" hidden>
+        <span class="rc-flag" aria-hidden="true"></span>
+        <span class="rc-text"><span class="rc-label">Race control</span><strong id="rc-message"></strong></span>
+      </div>
       <div id="gantry" class="gantry" hidden>
         <div class="lamps"><i></i><i></i><i></i><i></i><i></i></div>
         <p id="gantry-note">Press space or tap when the lights go out</p>
@@ -82,6 +91,28 @@
       </div>
       <p id="reaction" class="reaction" role="status" hidden></p>
       <p id="height-note" class="height-note" hidden>Real elevation, height doubled</p>
+      <div id="multiview" class="multiview" hidden>
+        <figure class="onboard" data-slot="0">
+          <figcaption class="onboard-bar">
+            <span class="ob-pos"></span><span class="ob-num"></span><strong class="ob-name"></strong>
+            <span class="ob-speed"></span><span class="ob-gear"></span>
+          </figcaption>
+          <span class="onboard-tag">Onboard</span>
+        </figure>
+        <figure class="onboard" data-slot="1">
+          <figcaption class="onboard-bar">
+            <span class="ob-pos"></span><span class="ob-num"></span><strong class="ob-name"></strong>
+            <span class="ob-speed"></span><span class="ob-gear"></span>
+          </figcaption>
+          <span class="onboard-tag">Onboard</span>
+        </figure>
+        <section class="timing" aria-label="Live timing">
+          <table>
+            <thead><tr><th>Pos</th><th>Driver</th><th>Gap</th><th>Int</th><th>Last lap</th><th>Best lap</th><th>Tyre</th><th>Pits</th></tr></thead>
+            <tbody id="timing-rows"></tbody>
+          </table>
+        </section>
+      </div>
     </section>
 
     <section class="compare" aria-label="Driver comparison">
@@ -114,11 +145,11 @@
         <div class="timeline-head" id="head"></div>
       </div>
       <div class="controls">
-        <button id="play" class="primary" type="button">Play</button>
-        <button id="back" type="button" aria-label="Back 10 seconds">Back 10s</button>
-        <button id="forward" type="button" aria-label="Forward 10 seconds">Forward 10s</button>
-        <button id="prev-moment" type="button">Previous moment</button>
-        <button id="next-moment" type="button">Next moment</button>
+        <button id="prev-moment" class="icon" type="button" aria-label="Previous moment" title="Previous moment (p)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.4v14H6zM19 5v14L9.2 12z"/></svg></button>
+        <button id="back" class="icon" type="button" aria-label="Back 10 seconds" title="Back 10 seconds (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5a7.5 7.5 0 1 1-7.1 5.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3.6 3.8v6h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="12.4" y="15.6" text-anchor="middle">10</text></svg></button>
+        <button id="play" class="primary icon" type="button" aria-label="Play" title="Play or pause (space)" data-playing="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.2v13.6L19 12z"/><path class="i-pause" d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button>
+        <button id="forward" class="icon" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5a7.5 7.5 0 1 0 7.1 5.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20.4 3.8v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="11.6" y="15.6" text-anchor="middle">10</text></svg></button>
+        <button id="next-moment" class="icon" type="button" aria-label="Next moment" title="Next moment (n)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.6 5H18v14h-2.4zM5 5v14l9.8-7z"/></svg></button>
         <label class="speed">Speed
           <select id="speed">
             <option value="1">1×</option>

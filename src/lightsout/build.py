@@ -165,9 +165,22 @@ def _retired_at(car_rows: list[dict], result: dict, start: float) -> float | Non
     return max(round(max(moving) - start, 1), 0.0) if moving else 0.0
 
 
+def _timed_laps(rows: list[dict]) -> list[dict]:
+    return sorted((row for row in rows if row.get("date_start")), key=lambda row: row["lap_number"])
+
+
 def _laps(rows: list[dict], start: float) -> list[float]:
-    numbered = sorted((row for row in rows if row.get("date_start")), key=lambda row: row["lap_number"])
-    return [round(epoch(row["date_start"]) - start, 1) for row in numbered]
+    return [round(epoch(row["date_start"]) - start, 1) for row in _timed_laps(rows)]
+
+
+def lap_times(rows: list[dict]) -> list[float | None]:
+    """Official lap durations to the millisecond, one per entry in `_laps`.
+
+    Lap starts are stored to a tenth of a second, which is too coarse for a fastest lap,
+    and the final lap has no next start to measure against. OpenF1 reports no duration
+    for some laps, usually the first, and those are null.
+    """
+    return [round(float(row["lap_duration"]), 3) if row.get("lap_duration") else None for row in _timed_laps(rows)]
 
 
 def _stints(rows: list[dict]) -> list[dict]:
@@ -248,6 +261,7 @@ def compile_race(raw: dict[str, Any]) -> dict[str, Any]:
             "result": {key: result.get(key) for key in ("position", "points", "dnf", "dns", "dsq", "number_of_laps")},
             "retired_at": _retired_at(car, result, start),
             "laps": _laps(laps.get(number, []), start),
+            "times": lap_times(laps.get(number, [])),
             "stints": _stints(stints.get(number, [])),
             "pits": _pits(pits.get(number, []), start),
             "pos": position_changes,

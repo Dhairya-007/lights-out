@@ -1,4 +1,7 @@
-"""Build Formula 1 replays: `lightsout races 2025`, `lightsout build 2025 Monaco`, `lightsout season 2025`."""
+"""Build Formula 1 replays: `lightsout races 2025`, `lightsout build 2025 Monaco`, `lightsout season 2025`.
+
+`lightsout laptimes` adds official lap durations to races built before they were recorded.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +14,7 @@ from pathlib import Path
 
 import requests
 
-from .build import compile_race
+from .build import compile_race, lap_times
 from .client import OpenF1, OpenF1Error, download_race
 from .pack import refresh, write_replay
 
@@ -72,6 +75,50 @@ def build_season(api: OpenF1, year: int, out: Path, keep_cache: bool) -> int:
     return 1 if failed else 0
 
 
+def with_times(driver: dict, times: list[float | None]) -> dict:
+    """Place times right after laps, where a fresh build puts it."""
+    ordered = {}
+    for key, value in driver.items():
+        if key != "times":
+            ordered[key] = value
+        if key == "laps":
+            ordered["times"] = times
+    return ordered
+
+
+def backfill_lap_times(api: OpenF1, out: Path) -> int:
+    """Add lap durations to every built race that lacks them, one laps request per race."""
+    sessions: dict[int, list[dict]] = {}
+    updated = 0
+    for path in sorted(out.glob("2*.json")):
+        race = json.loads(path.read_text())
+        if all("times" in driver for driver in race["drivers"]):
+            continue
+        meta = race["meta"]
+        if meta["year"] not in sessions:
+            sessions[meta["year"]] = find_races(api, meta["year"])
+        session = next((row for row in sessions[meta["year"]] if row["date_start"][:10] == meta["date"]), None)
+        if session is None:
+            print(f"Skipped {meta['slug']}: no race session on {meta['date']}", flush=True)
+            continue
+        rows: dict[int, list[dict]] = {}
+        for row in api.get("laps", session_key=session["session_key"]):
+            rows.setdefault(row["driver_number"], []).append(row)
+        drivers = []
+        for driver in race["drivers"]:
+            times = lap_times(rows.get(driver["num"], []))
+            if len(times) != len(driver["laps"]):
+                print(f"{meta['slug']}: {driver['code']} has {len(times)} lap times for {len(driver['laps'])} laps, left out",
+                      flush=True)
+                times = [None] * len(driver["laps"])
+            drivers.append(with_times(driver, times))
+        race["drivers"] = drivers
+        path.write_text(json.dumps(race, separators=(",", ":"), ensure_ascii=False))
+        updated += 1
+        print(f"Added lap times to {meta['slug']}", flush=True)
+    return updated
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lightsout", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -87,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     season.add_argument("--keep-cache", action="store_true", help="keep raw downloads, about 180 MB a race")
     commands.add_parser("refresh", help="pack old race files and rebuild the race list").add_argument(
         "--out", type=Path, default=DEFAULT_OUT)
+    commands.add_parser("laptimes", help="add official lap durations to races built without them").add_argument(
+        "--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
 
     if args.command == "refresh":
@@ -100,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{race['date_start'][:10]}  {race['country_name']:<22} {race['circuit_short_name']}")
         elif args.command == "season":
             return build_season(api, args.year, args.out, args.keep_cache)
+        elif args.command == "laptimes":
+            print(f"{backfill_lap_times(api, args.out)} races updated")
         else:
             build(api, pick_race(find_races(api, args.year), args.race), args.out)
     except OpenF1Error as error:
