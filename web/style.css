@@ -635,6 +635,8 @@ button.primary:hover { background: #ff2a2f; }
     padding: 8px 12px;
   }
   .no-compare .compare { display: none; }
+  .one-driver .compare { height: auto; }
+  .one-driver .lower-third { bottom: 270px; }
   .speed-value { font-size: 34px; }
   .compare h2 { font-size: 15px; }
   .chart-title { display: none; }

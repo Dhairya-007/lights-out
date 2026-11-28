@@ -678,6 +678,7 @@ function toggleDriver(number) {
 
 function onSelectionChanged() {
   $("replay").classList.toggle("no-compare", state.selected.length === 0);
+  $("replay").classList.toggle("one-driver", state.selected.length === 1);
   buildGapSeries();
   updateCards();
   computeTrackView();
