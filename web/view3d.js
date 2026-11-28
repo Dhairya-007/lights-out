@@ -47,7 +47,8 @@ const FENCE_POST_LENGTH = 5;
 const LABEL_WIDTH = 0.07;
 const LABEL_HEIGHT = 0.02;
 const TREES = 1500;
-const SPECTATORS = 10000;
+const SPECTATORS = 26000;
+const SEAT_PITCH = 0.62; // metres between spectators along a row
 const SLOW_FRAME_MS = 30;
 const SLOW_FRAME_LIMIT = 45;
 const NEAREST_WINDOW = 60;
@@ -76,7 +77,13 @@ function liveryOf(driver) {
   return known ?? { body: new THREE.Color(driver.color).getHex(), accent: 0x18191b };
 }
 
-const CROWD = [0xe8251f, 0xf4f4f4, 0x1d6fe0, 0xffd100, 0xff7a1a, 0x1fb86a, 0x202024, 0xd92f8f];
+// What a real crowd wears from a distance: mostly dark, white, grey and denim, with team colours
+// mixed in. Repeats weight the draw towards the common ones.
+const CROWD = [
+  0x1c1e22, 0x1c1e22, 0x24262b, 0x2d3a52, 0x2d3a52, 0xe9eaec, 0xe9eaec, 0x8b9097, 0x5e6670,
+  0x3d5a80, 0x46638f, 0x7a2f2f, 0xc8352f, 0xff7a00, 0x1d2a52, 0x00594f, 0xd8cfc0, 0x6b5a48,
+];
+const SKIN = [0xe8c4a8, 0xd9a988, 0xc68a64, 0x9c6a48, 0x6e4a33, 0xf0d2bc];
 
 function seededRandom(seed) {
   let value = seed % 2147483647 || 1;
@@ -1011,7 +1018,7 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     return true;
   }
 
-  function buildGrandstand(route, index, direction, offset, length, stand, seats, random) {
+  function buildGrandstand(route, index, direction, offset, length, { stand, seating }, seats, random) {
     const side = route.sides[index].clone().multiplyScalar(direction);
     const point = route.samples[index].clone().addScaledVector(side, offset);
     const base = route.groundAt(point.x, point.z);
@@ -1027,6 +1034,9 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
       const tier = owned(new THREE.Mesh(new THREE.BoxGeometry(length, height, 1.8), stand), group);
       tier.position.set(0, height / 2 - 1, row * 1.8);
       tier.castShadow = true;
+      // A row of seats along the front of each tier.
+      const seatRow = owned(new THREE.Mesh(new THREE.BoxGeometry(length, 0.45, 0.55), seating), group);
+      seatRow.position.set(0, height - 1 + 0.22, row * 1.8 - 0.35);
     }
     const top = rows * riser + 12;
     const roof = owned(new THREE.Mesh(new THREE.BoxGeometry(length + 3, 0.5, rows * 1.8 + 7), stand), group);
@@ -1041,13 +1051,17 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     const color = new THREE.Color();
     const dummy = new THREE.Object3D();
     for (let row = 0; row < rows; row += 1) {
-      for (let across = 0; across < length / 1.1 && seats.used < SPECTATORS; across += 1) {
-        if (random() < 0.08) continue;
-        dummy.position.set(-length / 2 + across * 1.1, (row + 1) * riser + 5.5, row * 1.8 - 0.3);
+      for (let across = 0; across < length / SEAT_PITCH && seats.used < SPECTATORS; across += 1) {
+        if (random() < 0.12) continue;
+        const jitter = (random() - 0.5) * 0.12;
+        dummy.position.set(-length / 2 + across * SEAT_PITCH + jitter, (row + 1) * riser + 5.45, row * 1.8 - 0.3);
+        dummy.scale.setScalar(0.9 + random() * 0.2);
         dummy.updateMatrix();
         dummy.matrix.premultiply(group.matrix);
         seats.mesh.setMatrixAt(seats.used, dummy.matrix);
+        seats.heads.setMatrixAt(seats.used, dummy.matrix);
         seats.mesh.setColorAt(seats.used, color.set(CROWD[Math.floor(random() * CROWD.length)]));
+        seats.heads.setColorAt(seats.used, color.set(SKIN[Math.floor(random() * SKIN.length)]));
         seats.used += 1;
       }
     }
@@ -1055,12 +1069,22 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
 
   function buildGrandstands(route) {
     const random = seededRandom(route.samples.length + Math.round(route.span));
-    const stand = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.7 });
+    const materials = {
+      stand: new THREE.MeshStandardMaterial({ color: 0xaeb3ba, roughness: 0.85 }),
+      seating: new THREE.MeshStandardMaterial({ color: 0x23406f, roughness: 0.6 }),
+    };
+    // A seated spectator: a torso in their clothes and a head, each coloured per person.
+    const torso = new THREE.BoxGeometry(0.44, 0.62, 0.34);
+    torso.translate(0, 0.31, 0);
+    const head = new THREE.SphereGeometry(0.12, 8, 6);
+    head.translate(0, 0.76, 0.02);
     const seats = {
       used: 0,
-      mesh: owned(new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 1.05, 0.5), new THREE.MeshStandardMaterial({ roughness: 0.75 }), SPECTATORS)),
+      mesh: owned(new THREE.InstancedMesh(torso, new THREE.MeshStandardMaterial({ roughness: 0.85 }), SPECTATORS)),
+      heads: owned(new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ roughness: 0.7 }), SPECTATORS)),
     };
     seats.mesh.frustumCulled = false;
+    seats.heads.frustumCulled = false;
     const count = route.samples.length;
     const order = route.bend.map((value, index) => ({ value: Math.abs(value), index })).sort((a, b) => b.value - a.value);
     const spots = [{ index: route.pit.index, direction: -route.pit.side, length: 170 }];
@@ -1072,12 +1096,14 @@ export function createView3D(canvas, { carAt, isOut, positionAt, tyreAt, focus }
     for (const { index, direction, length } of spots) {
       const offset = route.verge(direction, index) + 6;
       if (fits(route, index, direction, offset, length, 22)) {
-        buildGrandstand(route, index, direction, offset, length, stand, seats, random);
+        buildGrandstand(route, index, direction, offset, length, materials, seats, random);
       }
     }
-    seats.mesh.count = seats.used;
-    seats.mesh.instanceMatrix.needsUpdate = true;
-    if (seats.mesh.instanceColor) seats.mesh.instanceColor.needsUpdate = true;
+    for (const mesh of [seats.mesh, seats.heads]) {
+      mesh.count = seats.used;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   function buildPitBuilding(route) {
