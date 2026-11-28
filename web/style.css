@@ -717,6 +717,7 @@ button.icon text { font: 800 6.6px Saira, system-ui, sans-serif; fill: currentCo
   }
   .head { flex-wrap: wrap; gap: 4px 12px; }
   .head h1 { font-size: 19px; flex: 1 1 50%; }
+  .head h1 small { display: none; }
   .leader-note { margin-left: 0; width: 100%; font-size: 15px; }
   .stage-tools { left: 6px; right: 6px; top: 6px; gap: 4px; }
   .switch button { padding: 3px 7px; font-size: 13px; }
